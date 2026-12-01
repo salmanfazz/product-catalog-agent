@@ -12,14 +12,16 @@ import json
 import threading
 
 import pytest
-from langchain.messages import ToolMessage
+from langchain.agents import create_agent
+from langchain.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from agent_app.search import Decision, Hit, HybridSearch, SearchConfig
 from agent_app.services import MAX_TOOL_CHARS, Catalog, choice_row, compact_row
-from agent_app.state import Replace, add_shortlist_items, merge_pending
+from agent_app.state import CatalogAgentState, Replace, add_shortlist_items, merge_pending
 from agent_app.tools import build_tools
 from tests.conftest import FakeEmbedder
+from tests.scripted_model import ScriptedChatModel
 
 ODD_QUANTITIES = [0, -3, 2.5, "5", True, 10**9]
 
@@ -34,6 +36,16 @@ class StubSearch:
     def decide(self, query: str, category: str | None = None) -> Decision:
         self.calls.append((query, category, threading.get_ident()))
         return self.decision
+
+
+class PickPerQuery:
+    """Auto-selects a fixed product for each query."""
+
+    def __init__(self, picks: dict[str, str]) -> None:
+        self.picks = picks
+
+    def decide(self, query: str, category: str | None = None) -> Decision:
+        return Decision("selected", [Hit(self.picks[query], 0.9, 0.0, 0.0, False)])
 
 
 @pytest.fixture(scope="module")
@@ -121,10 +133,20 @@ async def test_search_clarification_returns_five_choices_and_sets_pending(catalo
 
 
 async def test_search_without_quantity_leaves_pending_untouched(catalog):
-    for status in ("selected", "needs_clarification", "no_results"):
+    for status in ("needs_clarification", "no_results"):
         stub = StubSearch(status, [] if status == "no_results" else [("P-0001", 0.6), ("P-0002", 0.55)])
         command = await run(tools(catalog, stub)["search_products"], {"query": "bolt"})
         assert "pending" not in command.update, status
+
+
+async def test_selected_search_deletes_its_pending_key_even_without_quantity(catalog):
+    stub = StubSearch("selected", [("P-0001", 0.9)])
+    command = await run(tools(catalog, stub)["search_products"], {"query": "bolt"})
+
+    assert command.update["pending"] == {"bolt": None}
+    stale = {"bolt": {"quantity": 5, "choices": ["P-0001", "P-0002"]}, "pipe": {"quantity": 1, "choices": ["P-0040"]}}
+    assert merge_pending(stale, command.update["pending"]) == {"pipe": stale["pipe"]}
+    assert merge_pending({}, command.update["pending"]) == {}  # deleting an absent key is a no-op
 
 
 @pytest.mark.parametrize("quantity", ODD_QUANTITIES)
@@ -291,6 +313,33 @@ async def test_unknown_id_is_checked_before_quantity(catalog):
     assert message_payload(command)["items"][0]["status"] == "unknown_id"
 
 
+async def test_incomplete_items_are_reported_per_item(catalog):
+    items = [{"product_id": "P-0001"}, {"quantity": 2}, {"product_id": "P-0002", "quantity": 1}]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    assert message_payload(command)["items"] == [
+        {"product_id": "P-0001", "quantity": None, "status": "invalid_quantity"},
+        {"product_id": None, "quantity": 2, "status": "unknown_id"},
+        {"product_id": "P-0002", "quantity": 1, "status": "added"},
+    ]
+    assert command.update["shortlist"] == [line(catalog, "P-0002", 1)]
+
+
+async def test_null_and_non_string_fields_are_reported_per_item(catalog):
+    items = [
+        {"product_id": None, "quantity": 1},
+        {"product_id": "P-0001", "quantity": None},
+        {"product_id": 1, "quantity": 1},
+        {"product_id": ["P-0001"], "quantity": 1},
+        {"product_id": "P-0003", "quantity": 2},
+    ]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    statuses = [row["status"] for row in message_payload(command)["items"]]
+    assert statuses == ["unknown_id", "invalid_quantity", "unknown_id", "unknown_id", "added"]
+    assert command.update["shortlist"] == [line(catalog, "P-0003", 2)]
+
+
 async def test_replace_flag_resets_list(catalog):
     existing = [line(catalog, "P-0003", 2)]
     command = await run(
@@ -420,9 +469,50 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
     assert set(props["add_to_shortlist"]) == {"items", "replace"}
     assert props["get_shortlist"] == {}
     schema = by_name["add_to_shortlist"].tool_call_schema.model_json_schema()
-    item_quantity = next(iter(schema["$defs"].values()))["properties"]["quantity"]
+    item = next(iter(schema["$defs"].values()))
+    assert set(item["required"]) == {"product_id", "quantity"}  # told required, tolerated if missing
+    assert "description" not in item  # no implementation notes leak into the model's view
+    assert item["properties"]["product_id"]["type"] == "string"
+    assert all("default" not in field for field in item["properties"].values())
+    item_quantity = item["properties"]["quantity"]
     for quantity in (props["search_products"]["quantity"], item_quantity):
         assert (quantity["type"], quantity["minimum"], quantity["maximum"]) == ("integer", 1, 10_000)
         assert "1 to 10,000" in quantity["description"]
     for each in by_name.values():
         assert each.description and "\n    " not in each.description
+
+
+# ---------------------------------------------------------------- through the real agent graph
+
+
+def parallel_calls(*calls: tuple[str, dict, str]) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": n, "args": a, "id": i} for n, a, i in calls])
+
+
+async def run_agent(catalog: Catalog, search, first_turn: AIMessage) -> dict:
+    model = ScriptedChatModel([first_turn, AIMessage("done")])
+    agent = create_agent(model, tools=build_tools(catalog, search), state_schema=CatalogAgentState)
+    return await agent.ainvoke({"messages": [HumanMessage("add 5 of A and 3 of B")]})
+
+
+async def test_parallel_auto_selecting_searches_in_one_turn(catalog):
+    search = PickPerQuery({"hex bolt": "P-0001", "gate valve": "P-0061"})
+    turn = parallel_calls(
+        ("search_products", {"query": "hex bolt", "quantity": 5}, "s1"),
+        ("search_products", {"query": "gate valve", "quantity": 3}, "s2"),
+    )
+    result = await run_agent(catalog, search, turn)
+
+    assert result["selected_product"] == compact_row(catalog.get("P-0061"))  # last call in the turn wins
+    statuses = [json.loads(m.content)["status"] for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert statuses == ["selected", "selected"]
+
+
+async def test_parallel_details_calls_in_one_turn(catalog):
+    turn = parallel_calls(
+        ("get_product_details", {"product_id": "P-0002"}, "d1"),
+        ("get_product_details", {"product_id": "P-0001"}, "d2"),
+    )
+    result = await run_agent(catalog, StubSearch("no_results"), turn)
+
+    assert result["selected_product"] == compact_row(catalog.get("P-0001"))

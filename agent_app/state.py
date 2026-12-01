@@ -1,4 +1,5 @@
-"""AgentState and the add_shortlist_items reducer (merge by id, sum quantities, replace signal)."""
+"""AgentState and its reducers: add_shortlist_items (merge by id, sum quantities, replace signal),
+merge_pending, and keep_last_selected (last write wins)."""
 
 from dataclasses import dataclass, field
 from typing import Annotated, TypedDict
@@ -67,7 +68,16 @@ def merge_pending(
     return merged
 
 
+def keep_last_selected(existing: dict | None, update: dict | None) -> dict | None:
+    """Last write wins, so parallel tool calls in one step may each select a product.
+
+    LangGraph applies one step's writes in tool-call order, so the last call in the turn wins.
+    A `None` write reaches this reducer as `update=None` and clears the field.
+    """
+    return update
+
+
 class CatalogAgentState(AgentState):
-    selected_product: dict | None
+    selected_product: Annotated[dict | None, keep_last_selected]
     shortlist: Annotated[list[ShortlistItem], add_shortlist_items]
     pending: Annotated[dict[str, dict], merge_pending]

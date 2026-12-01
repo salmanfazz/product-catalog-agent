@@ -1,7 +1,7 @@
 """State schema and reducers: add_shortlist_items, merge_pending, Replace."""
 
 import copy
-from typing import Annotated
+from typing import Annotated, get_type_hints
 
 from langchain.messages import AIMessage, HumanMessage, ToolMessage
 from langchain.tools import InjectedToolCallId, tool
@@ -9,7 +9,13 @@ from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from agent_app.state import CatalogAgentState, Replace, add_shortlist_items, merge_pending
+from agent_app.state import (
+    CatalogAgentState,
+    Replace,
+    add_shortlist_items,
+    keep_last_selected,
+    merge_pending,
+)
 from tests.scripted_model import ScriptedChatModel
 
 
@@ -165,6 +171,18 @@ def test_merge_pending_none_update_returns_copy_and_does_not_mutate():
     merge_pending(existing, update)
     assert existing == existing_before
     assert update == update_before
+
+
+def test_keep_last_selected_takes_the_latest_write_and_none_clears():
+    first, second = {"id": "P-0001"}, {"id": "P-0002"}
+    assert keep_last_selected(None, first) is first
+    assert keep_last_selected(first, second) is second
+    assert keep_last_selected(second, None) is None
+
+
+def test_selected_product_has_a_reducer():
+    hint = get_type_hints(CatalogAgentState, include_extras=True)["selected_product"]
+    assert keep_last_selected in hint.__metadata__
 
 
 def test_state_schema_declares_expected_fields():

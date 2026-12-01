@@ -15,7 +15,7 @@ from typing import Annotated, Any
 from langchain.messages import ToolMessage
 from langchain.tools import BaseTool, InjectedState, InjectedToolCallId, tool
 from langgraph.types import Command
-from pydantic import BaseModel, Field, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog, choice_row, compact_row, fit
@@ -43,9 +43,34 @@ def valid_quantity(value: Any) -> bool:
     return type(value) is int and 1 <= value <= MAX_QUANTITY
 
 
+def _show_both_as_required(schema: dict) -> None:
+    schema["required"] = ["product_id", "quantity"]
+    for field in schema["properties"].values():
+        field.pop("default", None)
+
+
+# One requested line. Both fields default to None so that an incomplete item gets its own status
+# instead of failing the whole call; the model is still shown both as required. (A docstring here
+# would be sent to the model as the item's description.)
 class ShortlistRequest(BaseModel):
-    product_id: str = Field(description="Catalog product id, e.g. P-0001.")
-    quantity: Quantity
+    model_config = ConfigDict(json_schema_extra=_show_both_as_required)
+
+    product_id: Annotated[
+        Any, WithJsonSchema({"type": "string"}), Field(description="Required. Catalog product id, e.g. P-0001.")
+    ] = None
+    quantity: Annotated[
+        Quantity, Field(description="Required. Number of units: a whole number from 1 to 10,000.")
+    ] = None
+
+
+def _lookup(catalog: Catalog, product_id: Any) -> dict | None:
+    """The catalog row for `product_id`, or None when it is not a known id string."""
+    if not isinstance(product_id, str):
+        return None
+    try:
+        return catalog.get(product_id.strip())
+    except ProductNotFound:
+        return None
 
 
 def _message(payload: dict, tool_call_id: str) -> ToolMessage:
@@ -107,8 +132,7 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         elif decision.status == "selected":
             row = compact_row(catalog.get(hits[0].id))
             update["selected_product"] = row
-            if quantity is not None:
-                update["pending"] = {query: None}
+            update["pending"] = {query: None}  # always: deleting an absent key is a no-op
             payload = {"status": "selected", "confidence": _score(hits[0].score), "product": {**row, "score": _score(hits[0].score)}}
         else:
             payload = {
@@ -128,9 +152,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
 
         Makes it the selected product. An unknown id returns "status": "not_found".
         """
-        try:
-            row = catalog.get(product_id.strip())
-        except ProductNotFound:
+        row = _lookup(catalog, product_id)
+        if row is None:
             payload = {
                 "status": "not_found",
                 "message": f"No product has id '{product_id}'. Use search_products to find it by name or code.",
@@ -155,9 +178,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         results, added = [], []
         for item in items:  # the id is checked before the quantity
             result = {"product_id": item.product_id, "quantity": item.quantity}
-            try:
-                row = catalog.get(item.product_id.strip())
-            except ProductNotFound:
+            row = _lookup(catalog, item.product_id)
+            if row is None:
                 results.append({**result, "status": "unknown_id"})
                 continue
             if not valid_quantity(item.quantity):
