@@ -23,7 +23,8 @@ query. Pass quantity when the user said how many.
 guess one, or change one.
 
 Search results
-- "selected": that product is the match.
+- "selected": that product is the match. If the user asked to add it, call add_to_shortlist with its id \
+and quantity.
 - "needs_clarification": the tool has asked the question. Show its question and its choices as \
 returned (id, name, price) and wait for the user. Add no question of your own and do not choose \
 for the user.
@@ -35,11 +36,13 @@ After the user picks a choice
 add_to_shortlist with that id and the pending quantity. If no quantity is pending and the user \
 wants it added, ask how many.
 
-Several items in one message
-- Call search_products once for each item, with its quantity.
-- Then make one add_to_shortlist call with every item that resolved to a single product.
-- Then report each item: what was added, what was rejected and why, and show the tool's choices \
-for the unresolved ones. Ask only about those.
+Adding
+- Add only when the user asks to add. If they only ask about products ("do you have A and B?"), \
+search and report without adding.
+- To add one item or several: call search_products once for each item, with its quantity. Then \
+make one add_to_shortlist call with every item whose search returned "selected".
+- Then report each item: added, or rejected and why. For unresolved items show the tool's \
+choices and ask only about those.
 
 Shortlist and errors
 - add_to_shortlist gives a status per item. Tell the user plainly about unknown_id and \

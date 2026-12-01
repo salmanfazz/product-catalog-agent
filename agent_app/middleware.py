@@ -99,8 +99,22 @@ def _error_message(name: str, call_id: str, text: str) -> ToolMessage:
     return ToolMessage(content=content, tool_call_id=call_id, name=name, status="error")
 
 
+def _failure_text(name: str, kind: str | None = None) -> str:
+    """What the model is told about a failure that is not its fault: no retry of the same call."""
+    what = f" ({kind})" if kind else ""
+    return (
+        f"{name} failed with an internal error{what}. Nothing was changed. "
+        "Do not repeat the same call; tell the user it could not be done right now."
+    )
+
+
 def _invalid_call_text(request: ToolCallRequest, name: str) -> str:
-    """Why the ToolNode rejected the call, from the tool's own schema; the arguments are not echoed."""
+    """Why the ToolNode rejected the call, from the tool's own schema; the arguments are not echoed.
+
+    The ToolNode turns any pydantic ValidationError raised inside the tool into the same error
+    message, including one from the tool's own code. When the arguments re-validate cleanly, the
+    failure was such a bug, and the model gets the generic failure text instead of "fix the call".
+    """
     if request.tool is None:
         return f"There is no tool named '{name}'. Call one of the tools you were given."
     details = ""
@@ -114,10 +128,11 @@ def _invalid_call_text(request: ToolCallRequest, name: str) -> str:
         )
     except Exception:  # noqa: BLE001 - the explanation is best effort; the error is reported anyway
         details = ""
-    reason = f" ({_short(details, 300)})" if details else ""
+    if not details:
+        return _failure_text(name)
     return (
-        f"The arguments for {name} did not match its schema{reason}. Nothing was changed. "
-        f"Call {name} again with arguments that match its schema."
+        f"The arguments for {name} did not match its schema ({_short(details, 300)}). Nothing was "
+        f"changed. Call {name} again with arguments that match its schema."
     )
 
 
@@ -156,9 +171,10 @@ async def guard_tool_results(
 ) -> ToolMessage | Command:
     """Run the tool call; turn failures into short JSON errors and cap every ToolMessage.
 
-    Under the ToolNode's default error handling, a schema-validation failure comes back as a
-    ToolMessage with status "error" (our tools never return one themselves), and any other
-    exception is re-raised and would end the turn.
+    Under the ToolNode's default error handling, a pydantic ValidationError (bad arguments, or one
+    raised inside the tool) comes back as a ToolMessage with status "error" (our tools never return
+    one themselves), and any other exception is re-raised and would end the turn. Both are logged
+    for developers with their original text (and traceback, for exceptions).
     """
     name = _short(request.tool_call.get("name"), 64)
     call_id = request.tool_call.get("id")
@@ -167,13 +183,12 @@ async def guard_tool_results(
     except GraphBubbleUp:  # interrupts and other graph control flow must pass through
         raise
     except Exception as exc:  # noqa: BLE001 - any tool failure becomes a message, not a crash
-        logger.warning("tool %s raised %s", name, type(exc).__name__)
-        return _error_message(name, call_id, (
-            f"{name} failed with an internal error ({type(exc).__name__}). Nothing was changed. "
-            "Do not repeat the same call; tell the user it could not be done right now."
-        ))
+        # The developer gets the type, text and traceback; the model gets a short JSON error.
+        logger.warning("tool %s raised %s: %s", name, type(exc).__name__, exc, exc_info=True)
+        return _error_message(name, call_id, _failure_text(name, type(exc).__name__))
     if isinstance(result, ToolMessage):
         if result.status == "error":
+            logger.warning("tool %s returned a ToolNode error: %s", name, _short(result.content, 500))
             return _error_message(name, call_id, _invalid_call_text(request, name))
         return _capped(result, name)
     if isinstance(result, Command):

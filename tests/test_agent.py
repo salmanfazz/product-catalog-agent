@@ -7,6 +7,7 @@ from a per-query stub, so there is no embedding model, no network and no API key
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -14,6 +15,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
+from pydantic import BaseModel
 
 from agent_app.agent import SYSTEM_PROMPT, build_agent
 from agent_app.config import ConfigError, make_model
@@ -240,6 +242,32 @@ async def test_agent_batch_partial_failure_end_to_end(catalog):
     assert "P-0002, P-0003, P-0004" in system_text(model.seen[2])
 
 
+async def test_single_item_add_end_to_end(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1")),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1")),
+        AIMessage("Added 5 x Hex Bolt M12 x 50mm."),
+    ])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({"hex bolt m12 50": selected("P-0001")}))
+
+    result = await agent.ainvoke({"messages": [HumanMessage("add 5 of hex bolt m12 50")]})
+
+    assert [(line["product_id"], line["quantity"]) for line in result["shortlist"]] == [("P-0001", 5)]
+    assert result["pending"] == {}
+    assert [json.loads(m.content).get("status") for m in tool_messages(model.seen[1])] == ["selected"]
+    added = json.loads(tool_messages(model.seen[2])[-1].content)
+    assert [row["status"] for row in added["items"]] == ["added"]
+
+
+def test_system_prompt_keeps_the_add_rules():
+    prompt = " ".join(SYSTEM_PROMPT.split())
+    # a single selected item is added when asked (the most common request)
+    assert '"selected": that product is the match. If the user asked to add it, call add_to_shortlist with its id and quantity.' in prompt
+    assert "To add one item or several" in prompt
+    # adding only on request; a question about products does not add
+    assert "Add only when the user asks to add." in prompt and "search and report without adding" in prompt
+
+
 async def test_agent_merges_quantities_across_turns(catalog):
     model = ScriptedChatModel([
         calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1")),
@@ -286,10 +314,10 @@ async def test_parallel_searches_in_one_turn_through_build_agent(catalog):
 # ---------------------------------------------------------------- tool-call middleware
 
 
-async def test_schema_invalid_add_becomes_short_json_error_and_turn_completes(catalog):
-    huge = "P-0001:5," * 600  # about 5,000 characters of malformed `items`
+@pytest.mark.parametrize("items", ["P-0001:5", "P-0001:5," * 600], ids=["short", "about-5000-chars"])
+async def test_schema_invalid_add_becomes_short_json_error_and_turn_completes(catalog, items):
     model = ScriptedChatModel([
-        calls(("add_to_shortlist", {"items": huge}, "a1")),
+        calls(("add_to_shortlist", {"items": items}, "a1")),
         AIMessage("Sorry, let me try that again."),
     ])
     agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
@@ -301,24 +329,33 @@ async def test_schema_invalid_add_becomes_short_json_error_and_turn_completes(ca
     assert len(message.content) <= MAX_TOOL_CHARS
     payload = json.loads(message.content)
     assert payload["status"] == "error"
-    assert "add_to_shortlist" in payload["message"] and "items" in payload["message"]
-    assert "P-0001:5,P-0001:5" not in message.content  # the arguments are not echoed
+    assert payload["message"].startswith("The arguments for add_to_shortlist did not match its schema")
+    assert "items: Input should be a valid list" in payload["message"]
+    assert "Nothing was changed" in payload["message"] and "Call add_to_shortlist again" in payload["message"]
+    assert "P-0001:5" not in message.content  # the arguments are not echoed
     assert result["shortlist"] == []
     assert result["messages"][-1].content == "Sorry, let me try that again."
 
 
-async def test_unknown_tool_name_is_a_short_json_error(catalog):
-    model = ScriptedChatModel([calls(("x" * 3000, {}, "u1")), AIMessage("ok")])
+@pytest.mark.parametrize("name", ["nope", "x" * 3000], ids=["short", "3000-chars"])
+async def test_unknown_tool_name_is_a_short_json_error(catalog, name):
+    model = ScriptedChatModel([calls((name, {}, "u1")), AIMessage("ok")])
     agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
 
     await agent.ainvoke({"messages": [HumanMessage("hi")]})
 
     (message,) = tool_messages(model.seen[1])
     assert len(message.content) <= MAX_TOOL_CHARS
-    assert json.loads(message.content)["status"] == "error"
+    payload = json.loads(message.content)
+    assert payload["status"] == "error" and "no tool named" in payload["message"]
 
 
-async def test_unexpected_tool_exception_becomes_json_error(catalog):
+def guard_records(caplog) -> list:
+    return [r for r in caplog.records if r.name == "agent_app.middleware"]
+
+
+async def test_unexpected_tool_exception_becomes_json_error_and_is_logged_with_traceback(catalog, caplog):
+    caplog.set_level(logging.WARNING, logger="agent_app.middleware")
     model = ScriptedChatModel([
         calls(("search_products", {"query": "bolt"}, "s1")),
         AIMessage("Search is not working right now."),
@@ -330,8 +367,49 @@ async def test_unexpected_tool_exception_becomes_json_error(catalog):
     (message,) = tool_messages(model.seen[1])
     assert message.status == "error" and message.tool_call_id == "s1"
     payload = json.loads(message.content)
-    assert payload["status"] == "error" and "search_products" in payload["message"]
+    assert payload["status"] == "error" and "search_products failed" in payload["message"]
+    assert "Do not repeat the same call" in payload["message"]
+    assert "index exploded" not in message.content  # the model gets the type only
     assert result["messages"][-1].content == "Search is not working right now."
+    (record,) = guard_records(caplog)
+    assert record.levelno == logging.WARNING
+    assert record.exc_info and record.exc_info[0] is RuntimeError  # traceback kept for developers
+    assert "index exploded" in record.getMessage()
+
+
+class _Strict(BaseModel):
+    count: int
+
+
+class InternalValidationSearch:
+    """A tool-internal bug: pydantic raises inside the tool although its arguments are valid."""
+
+    def decide(self, query: str, category: str | None = None) -> Decision:
+        _Strict.model_validate({"count": "not a number"})  # raises ValidationError
+        raise AssertionError("unreachable")
+
+
+async def test_tool_internal_validation_error_gets_generic_failure_and_is_logged(catalog, caplog):
+    caplog.set_level(logging.WARNING, logger="agent_app.middleware")
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "bolt", "quantity": 2}, "s1")),
+        AIMessage("Search is not working right now."),
+    ])
+    agent = build_agent(model, catalog=catalog, search=InternalValidationSearch())
+
+    result = await agent.ainvoke({"messages": [HumanMessage("2 bolts")]})
+
+    (message,) = tool_messages(model.seen[1])
+    payload = json.loads(message.content)
+    assert payload["status"] == "error" and "search_products failed" in payload["message"]
+    assert "did not match its schema" not in payload["message"]
+    assert "Do not repeat the same call" in payload["message"]
+    assert result["messages"][-1].content == "Search is not working right now."
+    (record,) = guard_records(caplog)
+    # it came back from the ToolNode as an error message (not as an exception), and its original
+    # text reaches the log
+    assert "returned a ToolNode error" in record.getMessage() and "Error invoking tool" in record.getMessage()
+    assert "count" in record.getMessage()
 
 
 def tool_request(name: str = "get_shortlist", call_id: str = "c1") -> ToolCallRequest:
