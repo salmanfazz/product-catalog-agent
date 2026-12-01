@@ -8,9 +8,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import signal
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -123,6 +125,25 @@ def _turn_markdown(user_text: str, events: list[tuple[str, str]], reply: str) ->
 # ---------------------------------------------------------------- the loop
 
 
+@contextmanager
+def _ctrl_c_interrupts_the_prompt() -> Iterator[None]:
+    """Let Ctrl-C raise KeyboardInterrupt inside a blocking read.
+
+    `asyncio.run` replaces the SIGINT handler with one that only cancels the main task, which a
+    blocking `input()` cannot see until a line is entered. The previous handler is put back after.
+    """
+    try:
+        previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    except ValueError:  # not the main thread: signals cannot be changed here
+        yield
+        return
+    try:
+        yield
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
+
+
 async def _chat(agent, thread_id, search, args, read_line, write, transcript) -> None:
     write("Loading the product index (first run only)...")
     try:
@@ -132,7 +153,8 @@ async def _chat(agent, thread_id, search, args, read_line, write, transcript) ->
     write(GREETING)
     while True:
         try:
-            line = read_line("you> ").strip()
+            with _ctrl_c_interrupts_the_prompt():
+                line = read_line("you> ").strip()
         except (EOFError, KeyboardInterrupt):
             write("")
             return
@@ -182,7 +204,9 @@ def main(
             print(f"Cannot write the transcript file: {exc.strerror or type(exc).__name__}", file=sys.stderr)
             return 2
 
-    catalog = Catalog()
+    catalog = getattr(search, "catalog", None)  # the search's own catalog, when it has one
+    if catalog is None:
+        catalog = Catalog()
     search = search if search is not None else HybridSearch(catalog)
     agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=search)
     thread_id = uuid.uuid4().hex

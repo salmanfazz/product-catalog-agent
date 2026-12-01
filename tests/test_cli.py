@@ -8,6 +8,14 @@ here reads the real `.env`.
 from __future__ import annotations
 
 import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
 
 import httpx
 import openai
@@ -255,3 +263,93 @@ def test_transcript_cannot_be_opened_returns_nonzero_without_traceback(search, t
     assert code != 0
     assert "Traceback" not in capsys.readouterr().err
     assert printed == []
+
+
+# ---------------------------------------------------------------- Ctrl-C in a real terminal
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Runs the real `cli.main` (real `input`, real asyncio.run) with a stub model and the fake embedder.
+# "slow" mode makes the model hang inside a turn so Ctrl-C can arrive mid-turn.
+RUNNER = """
+import asyncio, sys
+sys.path.insert(0, {root!r})
+from langchain.messages import AIMessage
+from agent_app import cli
+from agent_app.search import HybridSearch
+from agent_app.services import Catalog
+from tests.conftest import FakeEmbedder
+from tests.scripted_model import ScriptedChatModel
+
+class HangingModel(ScriptedChatModel):
+    async def _agenerate(self, *args, **kwargs):
+        print("MODEL-CALL-STARTED", flush=True)
+        await asyncio.sleep(60)
+
+search = HybridSearch(Catalog(), embedder=FakeEmbedder())
+model = (HangingModel if sys.argv[1] == "slow" else ScriptedChatModel)([AIMessage("hi")])
+raise SystemExit(cli.main([], model_factory=lambda: model, search=search))
+"""
+
+
+def _read_until(fd: int, marker: bytes, timeout: float) -> bytes:
+    seen = b""
+    deadline = time.monotonic() + timeout
+    while marker not in seen:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([fd], [], [], left)[0]:
+            raise AssertionError(f"timed out waiting for {marker!r}; output so far: {seen!r}")
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:  # the child closed the terminal
+            break
+        if not chunk:
+            break
+        seen += chunk
+    return seen
+
+
+@pytest.mark.skipif(not hasattr(os, "openpty"), reason="needs a pseudo-terminal (pty), not available here")
+@pytest.mark.parametrize(("mode", "wait_for", "type_first"), [("idle", b"you> ", None), ("slow", b"MODEL-CALL-STARTED", "find a bolt\n")])
+def test_ctrl_c_ends_the_session_at_once_with_exit_code_0(tmp_path, mode, wait_for, type_first):
+    """Ctrl-C at the prompt (blocked in input()) or during a model call exits 0, no traceback, no extra input."""
+    script = tmp_path / "run_chat.py"
+    script.write_text(textwrap.dedent(RUNNER).format(root=str(REPO_ROOT)), encoding="utf-8")
+    master, slave = os.openpty()
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(script), mode], stdin=slave, stdout=slave, stderr=slave, close_fds=True, cwd=tmp_path
+    )
+    os.close(slave)
+    try:
+        output = _read_until(master, b"you> ", 20)  # wait for the first prompt
+        if type_first:
+            os.write(master, type_first.encode())
+            output += _read_until(master, wait_for, 10)
+        proc.send_signal(signal.SIGINT)  # what the terminal sends on Ctrl-C
+        try:
+            code = proc.wait(timeout=5)  # no further input is sent
+        except subprocess.TimeoutExpired:
+            pytest.fail(f"still running 5s after Ctrl-C ({mode}); output so far: {output!r}")
+        try:
+            while True:
+                chunk = os.read(master, 4096) if select.select([master], [], [], 0.2)[0] else b""
+                if not chunk:
+                    break
+                output += chunk
+        except OSError:
+            pass
+        assert code == 0, output
+        assert b"Traceback" not in output
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+
+
+def test_main_leaves_the_sigint_handler_as_it_found_it(search):
+    before = signal.getsignal(signal.SIGINT)
+
+    run_main([], ["hi"], [AIMessage("Hello.")], search)
+
+    assert signal.getsignal(signal.SIGINT) is before
