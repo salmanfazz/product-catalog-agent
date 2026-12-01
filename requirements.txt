@@ -1,2 +1,17 @@
 langchain==1.0.4
 langgraph==1.0.3
+langchain-openai==1.0.2
+# Transitive pins required for langchain 1.0.4 / langgraph 1.0.3 to import:
+# left unpinned, pip picks langgraph-prebuilt 1.0.13 + langchain-core 1.8.5, and
+# 1.0.13 imports names missing from langgraph 1.0.3; prebuilt 1.0.2 emits a
+# deprecation warning on import. The checkpointer serializer is what the
+# Replace signal relies on.
+langchain-core==1.0.4
+langgraph-prebuilt==1.0.5
+langgraph-checkpoint==3.0.1
+sentence-transformers==6.3.0
+numpy==2.5.5
+streamlit==1.67.0
+python-dotenv==1.2.4
+pytest==9.2.0
+pytest-asyncio==1.5.0
