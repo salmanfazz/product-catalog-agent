@@ -180,7 +180,7 @@ def test_ten_categories(svc):
 
 
 def test_electrical_and_electricals_are_distinct_categories(svc):
-    # README says "10 categories"; two of them are the same trade category
+    # The starter README (docs/STARTER_README.md) says "10 categories"; two of them are the same trade category
     # spelt two ways, so a category filter on one silently misses the other.
     by_cat = {}
     for r in svc.all_products():
@@ -225,9 +225,20 @@ def test_code_whitespace_and_non_ascii_oddities(svc):
     assert stray == [("P-0011", "code"), ("P-0061", "description")]
 
 
-def test_en_dash_code_loses_the_exact_match_boost(svc):
-    # Typed with ASCII hyphens, the exact code of P-0024 does not get the
-    # substring boost, so P-0023 outranks it; typed with the en dashes it wins.
+def test_near_duplicate_mcbs_only_one_code_is_typeable(svc):
+    # P-0023 and P-0024 are both single pole 63 amp 6kA breakers. P-0023's code
+    # is plain ASCII; P-0024's is the same code spelt with en dashes, which a
+    # normal keyboard does not type. Typed with ASCII hyphens, the query is
+    # P-0023's own code, so P-0023 rightly ranks first; only the en-dash
+    # spelling ranks P-0024 first.
+    p23, p24 = svc.get_product("P-0023"), svc.get_product("P-0024")
+    assert p23["code"] == "MCB-63A-C" and p23["code"].isascii()
+    assert p24["code"] == "MCB\u201363A\u2013C"
+    assert p24["code"].replace("\u2013", "-") == p23["code"]
+    for row in (p23, p24):
+        assert row["name"].startswith("MCB 63A")
+        assert row["description"].startswith("Single pole miniature circuit breaker, 63 amp")
+        assert "6kA" in row["description"]
     assert ids(svc.search("MCB-63A-C"))[:2] == ["P-0023", "P-0024"]
     assert ids(svc.search("MCB\u201363A\u2013C"))[:2] == ["P-0024", "P-0023"]
 
@@ -261,7 +272,7 @@ def test_currency_and_uom_sets(svc):
 def test_strict_paging_is_plain_slice(svc):
     full = svc.search("bolt", limit=50)
     assert len(full) == 5
-    for limit in (1, 2, 3, 5, 10):
+    for limit in range(1, 11):
         for offset in range(0, 8):
             assert svc.search("bolt", limit=limit, offset=offset) == full[offset:offset + limit]
     assert svc.search("bolt", limit=0) == []
