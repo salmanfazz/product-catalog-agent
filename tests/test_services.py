@@ -213,26 +213,50 @@ def test_fit_does_not_mutate_input(catalog):
         assert result == before
 
 
-def test_fit_handles_escaped_characters():
-    # each of these characters costs 6 characters of JSON ("\uXXXX")
-    result = {"description": "é" * 1200, "id": "P-1"}
-    out = fit(result)
+def test_fit_trims_escaped_characters_without_wiping_them():
+    # each of these characters costs 6 characters of JSON ("\\uXXXX")
+    out = fit({"description": "\u00e9" * 1200, "id": "P-1"})
     assert _size(out) <= 2000
     assert out["truncated"] is True
+    assert len(out["description"]) > 250  # about (2000 - overhead) / 6 characters survive
+    assert _size(out) > 1900  # trimmed to the cap, not far below it
+    assert out["description"].startswith("\u00e9" * 250)
+    assert out["description"].endswith("...")
 
 
-def test_fit_unshrinkable_result_still_holds_cap():
-    result = {f"key_{i}": i for i in range(500)}
-    out = fit(result)
+def test_fit_trims_escaped_description_next_to_other_text():
+    out = fit({"description": "\u00e9" * 1200, "name": "n" * 300, "id": "P-1"})
+    assert _size(out) <= 2000
+    assert out["name"] == "n" * 300  # descriptions go first
+    assert len(out["description"]) > 200
+    assert _size(out) > 1900
+
+
+def test_fit_drops_rows_only_after_strings_reach_their_floor(catalog):
+    rows = [
+        {"id": f"P-{i:04d}", "name": f"Hex Bolt Number {i}", "description": "d" * 100}
+        for i in range(80)
+    ]
+    out = fit({"items": rows})
+    kept = out["items"]
     assert _size(out) <= 2000
     assert out["truncated"] is True
+    assert 0 < len(kept) < 80
+    assert out["omitted_items"] == 80 - len(kept)
+    for kept_row, original in zip(kept, rows):  # trimmed from the tail
+        assert kept_row["id"] == original["id"]
+        assert kept_row["name"] == original["name"]  # ids and short names never become "..."
+        assert kept_row["description"] == "..."
 
 
-def test_fit_unshrinkable_choices_still_hold_cap():
-    result = {"choices": [{f"k{i}": i for i in range(300)} for _ in range(5)]}
-    out = fit(result)
-    assert _size(out) <= 2000
-    assert out["truncated"] is True
+def test_fit_unshrinkable_result_returns_error_fallback():
+    out = fit({f"key_{i}": i for i in range(500)})
+    assert out == {"truncated": True, "error": "result too large to return"}
+
+
+def test_fit_unshrinkable_choices_return_error_fallback():
+    out = fit({"choices": [{f"k{i}": i for i in range(300)} for _ in range(5)]})
+    assert out == {"truncated": True, "error": "result too large to return"}
 
 
 def test_fit_respects_custom_cap():

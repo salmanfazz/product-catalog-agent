@@ -101,38 +101,54 @@ def _trimmable_lists(node: Any) -> Iterator[list]:
         yield from _trimmable_lists(value)
 
 
+def _cost(text: str) -> int:
+    """JSON characters `text` takes up inside the quotes (non-ASCII costs 6 each when escaped)."""
+    return len(json.dumps(text)) - 2
+
+
 def _cut(text: str, target: int) -> str:
-    """Shorten `text` to `target` characters, the last three being "...". Needs target >= 3."""
-    return text[: target - len(_ELLIPSIS)] + _ELLIPSIS
+    """Longest prefix of `text` plus "..." whose JSON cost is at most `target` (>= 3)."""
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if _cost(text[:mid] + _ELLIPSIS) <= target:
+            low = mid
+        else:
+            high = mid - 1
+    return text[:low] + _ELLIPSIS
 
 
 def _next_length(longest: int, runner_up: int, tied: int, excess: int, floor: int) -> int:
-    """New length for the longest string(s): level down towards the runner-up, never below `floor`.
+    """New JSON cost for the longest string(s): level down towards the runner-up, not below `floor`.
 
     All strings tied for longest are cut together, so every row stays equally readable instead
     of one being wiped out. `excess` is shared among them when they are tied.
-    Always strictly shorter than `longest` as long as `longest > floor`, so loops terminate.
+    Always strictly below `longest` as long as `longest > floor`, so loops terminate.
     """
     return max(floor, longest - -(-excess // tied), runner_up)
 
 
 def _shrink_strings(work: dict, max_chars: int, floor: int, only_description: bool) -> None:
-    """Repeatedly cut the longest eligible string until the result fits or none can shrink."""
+    """Repeatedly cut the longest eligible string until the result fits or none can shrink.
+
+    Lengths are JSON costs, not code points, so escaped characters are not over-cut.
+    """
     while (excess := _size(work) - max_chars) > 0:
         slots = [
-            (container, key)
+            (container, key, _cost(container[key]))
             for container, key, name in _string_slots(work)
-            if len(container[key]) > floor and (name == "description" or not only_description)
+            if name == "description" or not only_description
         ]
+        slots = [slot for slot in slots if slot[2] > floor]
         if not slots:
             return
-        lengths = sorted((len(c[k]) for c, k in slots), reverse=True)
-        longest = lengths[0]
-        tied = lengths.count(longest)
-        runner_up = lengths[tied] if tied < len(lengths) else 0
+        costs = sorted((cost for _, _, cost in slots), reverse=True)
+        longest = costs[0]
+        tied = costs.count(longest)
+        runner_up = costs[tied] if tied < len(costs) else 0
         target = _next_length(longest, runner_up, tied, excess, floor)
-        for container, key in slots:
-            if len(container[key]) == longest:
+        for container, key, cost in slots:
+            if cost == longest:
                 container[key] = _cut(container[key], target)
 
 
@@ -151,13 +167,12 @@ def _trim_lists(work: dict, max_chars: int) -> None:
 def fit(result: dict, max_chars: int = MAX_TOOL_CHARS) -> dict:
     """Return `result` (never mutated) as a dict whose `json.dumps` is at most `max_chars`.
 
-    Shrink order, re-measuring after every step:
-      1. `description` strings anywhere, longest first;
-      2. the longest remaining string anywhere (keeping 24 chars so ids and short names survive);
-      3. trailing items of the longest list not under a "choices" key, counted in
-         top-level `omitted_items`; a "choices" list never loses items;
-      4. any string, down to "...";
-      5. last resort: `{"truncated": True, "error": ...}`.
+    Shrink order, re-measuring after every step: `description` strings anywhere (down to "..."),
+    then the longest other strings (down to a 24-character floor, so ids and short names stay
+    legible), then trailing items of the longest list not under a "choices" key (counted in
+    top-level `omitted_items`; "choices" never loses items), then any string down to "...".
+    If that still cannot fit, returns `{"truncated": True, "error": "result too large to return"}`.
+    Lengths are measured as JSON characters, so escaped non-ASCII text is trimmed, not wiped.
     Anything changed sets top-level `"truncated": True`. A result that already fits comes back
     with equal content and no `truncated` key.
     """
