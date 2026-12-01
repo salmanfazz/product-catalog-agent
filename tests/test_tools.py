@@ -1,0 +1,428 @@
+"""The four tools, invoked the way the agent invokes them: a tool-call dict through `ainvoke`,
+with injected state passed in `args`. No LLM, no embedding model.
+
+Search outcomes come from a stub search object (a fixed `Decision`), so no test depends on the
+shipped thresholds; one test drives a real `HybridSearch` with an explicit config and the fake
+embedder.
+"""
+from __future__ import annotations
+
+import inspect
+import json
+import threading
+
+import pytest
+from langchain.messages import ToolMessage
+from langgraph.types import Command
+
+from agent_app.search import Decision, Hit, HybridSearch, SearchConfig
+from agent_app.services import MAX_TOOL_CHARS, Catalog, choice_row, compact_row
+from agent_app.state import Replace, add_shortlist_items, merge_pending
+from agent_app.tools import build_tools
+from tests.conftest import FakeEmbedder
+
+ODD_QUANTITIES = [0, -3, 2.5, "5", True, 10**9]
+
+
+class StubSearch:
+    """Returns a fixed Decision and records where `decide` ran."""
+
+    def __init__(self, status: str, scored: list[tuple[str, float]] = ()) -> None:
+        self.decision = Decision(status, [Hit(pid, score, 0.0, 0.0, False) for pid, score in scored])
+        self.calls: list[tuple[str, str | None, int]] = []
+
+    def decide(self, query: str, category: str | None = None) -> Decision:
+        self.calls.append((query, category, threading.get_ident()))
+        return self.decision
+
+
+@pytest.fixture(scope="module")
+def catalog() -> Catalog:
+    return Catalog()
+
+
+def tools(catalog: Catalog, search=None) -> dict:
+    return {t.name: t for t in build_tools(catalog, search or StubSearch("no_results"))}
+
+
+async def run(tool, args: dict, call_id: str = "call-1"):
+    return await tool.ainvoke({"type": "tool_call", "name": tool.name, "id": call_id, "args": args})
+
+
+def message_payload(command: Command, call_id: str = "call-1") -> dict:
+    """The one ToolMessage in a Command's update, checked against the cap, decoded."""
+    assert isinstance(command, Command)
+    (message,) = command.update["messages"]
+    assert isinstance(message, ToolMessage) and message.tool_call_id == call_id
+    assert len(message.content) <= MAX_TOOL_CHARS
+    return json.loads(message.content)
+
+
+def tool_message_payload(message: ToolMessage) -> dict:
+    assert isinstance(message, ToolMessage)
+    assert len(message.content) <= MAX_TOOL_CHARS
+    return json.loads(message.content)
+
+
+def line(catalog: Catalog, product_id: str, quantity: int) -> dict:
+    row = catalog.get(product_id)
+    return {
+        "product_id": product_id,
+        "name": row["name"],
+        "quantity": quantity,
+        "unit_price": row["price"],
+        "currency": row["currency"],
+    }
+
+
+def add_args(items: list[dict], replace: bool | None = None, pending: dict | None = None) -> dict:
+    args = {"items": items, "state": {"shortlist": [], "pending": pending or {}}}
+    if replace is not None:
+        args["replace"] = replace
+    return args
+
+
+# ---------------------------------------------------------------- search_products
+
+
+async def test_search_selected_updates_state(catalog):
+    stub = StubSearch("selected", [("P-0001", 0.9149), ("P-0002", 0.41)])
+    command = await run(tools(catalog, stub)["search_products"], {"query": "hex bolt m12", "quantity": 5})
+
+    payload = message_payload(command)
+    assert payload == {
+        "status": "selected",
+        "confidence": 0.91,
+        "product": {**compact_row(catalog.get("P-0001")), "score": 0.91},
+    }
+    assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
+    assert command.update["pending"] == {"hex bolt m12": None}
+    assert stub.calls[0][:2] == ("hex bolt m12", None)
+
+
+async def test_search_clarification_returns_five_choices_and_sets_pending(catalog):
+    scored = [("P-0001", 0.52), ("P-0002", 0.5), ("P-0003", 0.47), ("P-0004", 0.4), ("P-0005", 0.333), ("P-0006", 0.2)]
+    command = await run(
+        tools(catalog, StubSearch("needs_clarification", scored))["search_products"],
+        {"query": "bolt", "quantity": 3},
+    )
+
+    payload = message_payload(command)
+    assert payload["status"] == "needs_clarification"
+    assert payload["confidence"] == 0.52
+    assert payload["question"] == "Which one did you mean?"
+    assert payload["choices"] == [
+        {**choice_row(catalog.get(pid)), "score": round(score, 2)} for pid, score in scored[:5]
+    ]
+    assert command.update["pending"] == {
+        "bolt": {"quantity": 3, "choices": ["P-0001", "P-0002", "P-0003", "P-0004", "P-0005"]}
+    }
+    assert "selected_product" not in command.update
+
+
+async def test_search_without_quantity_leaves_pending_untouched(catalog):
+    for status in ("selected", "needs_clarification", "no_results"):
+        stub = StubSearch(status, [] if status == "no_results" else [("P-0001", 0.6), ("P-0002", 0.55)])
+        command = await run(tools(catalog, stub)["search_products"], {"query": "bolt"})
+        assert "pending" not in command.update, status
+
+
+@pytest.mark.parametrize("quantity", ODD_QUANTITIES)
+async def test_search_with_invalid_quantity_does_not_set_pending(catalog, quantity):
+    stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0002", 0.45)])
+    command = await run(tools(catalog, stub)["search_products"], {"query": "bolt", "quantity": quantity})
+
+    assert message_payload(command)["status"] == "needs_clarification"
+    assert "pending" not in command.update
+
+
+async def test_search_no_results_has_suggestions(catalog):
+    command = await run(tools(catalog, StubSearch("no_results"))["search_products"], {"query": "unicorn saddle"})
+
+    payload = message_payload(command)
+    assert payload["status"] == "no_results"
+    assert isinstance(payload["message"], str) and payload["message"]
+    assert 1 <= len(payload["suggestions"]) <= 5
+    assert set(payload["suggestions"]) <= set(catalog.categories())
+    assert set(command.update) == {"messages"}
+
+
+async def test_search_is_a_coroutine_function(catalog):
+    stub = StubSearch("no_results")
+    search_products = tools(catalog, stub)["search_products"]
+
+    assert inspect.iscoroutinefunction(search_products.coroutine)
+    await run(search_products, {"query": "drill", "category": "Power Tools"})
+    query, category, thread_id = stub.calls[0]
+    assert (query, category) == ("drill", "Power Tools")
+    assert thread_id != threading.get_ident()  # decide ran in a worker thread (asyncio.to_thread)
+
+
+async def test_search_scores_and_confidence_are_rounded(catalog):
+    stub = StubSearch("needs_clarification", [("P-0010", 0.876543), ("P-0011", 0.123456)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"], {"query": "cable"}))
+
+    assert payload["confidence"] == 0.88
+    assert [choice["score"] for choice in payload["choices"]] == [0.88, 0.12]
+
+
+async def test_clarification_worst_case_fits_with_all_five_choices(catalog):
+    longest = sorted(catalog.all(), key=lambda row: len(json.dumps(choice_row(row))), reverse=True)[:5]
+    stub = StubSearch("needs_clarification", [(row["id"], 0.123456789) for row in longest])
+    command = await run(
+        tools(catalog, stub)["search_products"],
+        {"query": "x" * 300, "quantity": 10_000, "category": "Electrical"},
+    )
+
+    payload = message_payload(command)
+    assert len(payload["choices"]) == 5
+    assert "truncated" not in payload
+    assert all(choice["score"] == 0.12 for choice in payload["choices"])
+
+
+async def test_search_with_real_hybrid_search_and_explicit_config(catalog):
+    always_select = HybridSearch(catalog, SearchConfig(floor=0.0, margin=0.0), embedder=FakeEmbedder())
+    search_products = tools(catalog, always_select)["search_products"]
+
+    selected = message_payload(await run(search_products, {"query": "FST-HB-M12X50"}))
+    assert (selected["status"], selected["product"]["id"]) == ("selected", "P-0001")
+    assert 0 < selected["confidence"] <= 1
+
+    nothing = message_payload(await run(search_products, {"query": "!!!"}))
+    assert nothing["status"] == "no_results"
+
+
+# ---------------------------------------------------------------- get_product_details
+
+
+async def test_p0061_details_within_2000_chars(catalog):
+    command = await run(tools(catalog)["get_product_details"], {"product_id": "P-0061"})
+
+    payload = message_payload(command)
+    row = catalog.get("P-0061")
+    assert payload["truncated"] is True
+    assert payload["description"] and payload["description"] != row["description"]
+    for key in ("id", "name", "price", "stock", "currency", "uom"):
+        assert payload[key] == row[key]
+
+
+async def test_details_unknown_id_is_graceful(catalog):
+    command = await run(tools(catalog)["get_product_details"], {"product_id": "P-9999"})
+
+    payload = message_payload(command)
+    assert payload["status"] == "not_found"
+    assert "P-9999" in payload["message"] and "search_products" in payload["message"]
+    assert set(command.update) == {"messages"}  # state untouched
+
+
+async def test_details_sets_selected_product(catalog):
+    command = await run(tools(catalog)["get_product_details"], {"product_id": "P-0001"})
+
+    assert message_payload(command) == catalog.get("P-0001")
+    assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
+
+
+async def test_every_product_details_within_cap_with_price_stock_description(catalog):
+    get_product_details = tools(catalog)["get_product_details"]
+    for row in catalog.all():
+        payload = message_payload(await run(get_product_details, {"product_id": row["id"]}))
+        assert payload["id"] == row["id"]
+        assert payload["price"] == row["price"] and payload["stock"] == row["stock"]
+        assert isinstance(payload["description"], str) and payload["description"]
+
+
+# ---------------------------------------------------------------- add_to_shortlist
+
+
+async def test_batch_adds_all_valid_items(catalog):
+    items = [{"product_id": "P-0001", "quantity": 5}, {"product_id": "P-0002", "quantity": 3}]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    assert command.update["shortlist"] == [line(catalog, "P-0001", 5), line(catalog, "P-0002", 3)]
+    payload = message_payload(command)
+    assert payload["items"] == [
+        {"product_id": "P-0001", "quantity": 5, "status": "added"},
+        {"product_id": "P-0002", "quantity": 3, "status": "added"},
+    ]
+
+
+async def test_partial_failure_adds_good_items_and_reports_bad(catalog):
+    items = [
+        {"product_id": "P-0001", "quantity": 5},
+        {"product_id": "P-0002", "quantity": 0},
+        {"product_id": "ZZZ", "quantity": 1},
+    ]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    assert command.update["shortlist"] == [line(catalog, "P-0001", 5)]
+    payload = message_payload(command)
+    assert [(row["product_id"], row["status"]) for row in payload["items"]] == [
+        ("P-0001", "added"),
+        ("P-0002", "invalid_quantity"),
+        ("ZZZ", "unknown_id"),
+    ]
+    assert "1 to 10,000" in payload["message"] and "search_products" in payload["message"]
+
+
+@pytest.mark.parametrize("quantity", ODD_QUANTITIES)
+async def test_quantity_edge_cases(catalog, quantity):
+    command = await run(
+        tools(catalog)["add_to_shortlist"], add_args([{"product_id": "P-0001", "quantity": quantity}])
+    )
+
+    assert message_payload(command)["items"] == [
+        {"product_id": "P-0001", "quantity": quantity, "status": "invalid_quantity"}
+    ]
+    assert "shortlist" not in command.update
+
+
+@pytest.mark.parametrize("quantity", [1, 10_000])
+async def test_quantity_bounds_are_accepted(catalog, quantity):
+    command = await run(
+        tools(catalog)["add_to_shortlist"], add_args([{"product_id": "P-0001", "quantity": quantity}])
+    )
+
+    assert command.update["shortlist"] == [line(catalog, "P-0001", quantity)]
+
+
+async def test_unknown_id_is_checked_before_quantity(catalog):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args([{"product_id": "ZZZ", "quantity": 0}]))
+
+    assert message_payload(command)["items"][0]["status"] == "unknown_id"
+
+
+async def test_replace_flag_resets_list(catalog):
+    existing = [line(catalog, "P-0003", 2)]
+    command = await run(
+        tools(catalog)["add_to_shortlist"], add_args([{"product_id": "P-0001", "quantity": 4}], replace=True)
+    )
+
+    assert command.update["shortlist"] == Replace([line(catalog, "P-0001", 4)])
+    assert add_shortlist_items(existing, command.update["shortlist"]) == [line(catalog, "P-0001", 4)]
+
+
+async def test_replace_with_empty_items_clears_the_shortlist(catalog):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args([], replace=True))
+
+    assert command.update["shortlist"] == Replace([])
+    assert add_shortlist_items([line(catalog, "P-0003", 2)], command.update["shortlist"]) == []
+
+
+async def test_replace_with_nothing_valid_keeps_the_shortlist(catalog):
+    items = [{"product_id": "ZZZ", "quantity": 1}, {"product_id": "P-0001", "quantity": 0}]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items, replace=True))
+
+    assert "shortlist" not in command.update
+    payload = message_payload(command)
+    assert [row["status"] for row in payload["items"]] == ["unknown_id", "invalid_quantity"]
+    assert "unchanged" in payload["message"]
+
+
+async def test_nothing_valid_without_replace_does_not_update(catalog):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args([{"product_id": "ZZZ", "quantity": 2}]))
+
+    assert set(command.update) == {"messages"}
+
+
+async def test_add_clears_pending_entries_that_offered_the_added_product(catalog):
+    pending = {
+        "bolt": {"quantity": 5, "choices": ["P-0001", "P-0002"]},
+        "valve": {"quantity": 1, "choices": ["P-0061"]},
+    }
+    command = await run(
+        tools(catalog)["add_to_shortlist"], add_args([{"product_id": "P-0002", "quantity": 5}], pending=pending)
+    )
+
+    assert command.update["pending"] == {"bolt": None}
+    assert merge_pending(pending, command.update["pending"]) == {"valve": pending["valve"]}
+
+
+async def test_duplicate_ids_in_one_batch_sum(catalog):
+    items = [{"product_id": "P-0001", "quantity": 5}, {"product_id": "P-0001", "quantity": 3}]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    assert add_shortlist_items([], command.update["shortlist"]) == [line(catalog, "P-0001", 8)]
+
+
+async def test_add_null_price_product_keeps_none(catalog):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args([{"product_id": "P-0053", "quantity": 2}]))
+
+    (item,) = command.update["shortlist"]
+    assert item["unit_price"] is None and item["product_id"] == "P-0053"
+
+
+async def test_large_batch_fits_and_updates_state_in_full(catalog):
+    items = [{"product_id": row["id"], "quantity": 1} for row in catalog.all()]
+    items.append({"product_id": "Q" * 3000, "quantity": 1})
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items))
+
+    assert len(command.update["shortlist"]) == 63
+    payload = message_payload(command)
+    assert payload["truncated"] is True
+
+
+# ---------------------------------------------------------------- get_shortlist
+
+
+async def test_get_shortlist_total_with_null_price(catalog):
+    shortlist = [line(catalog, "P-0001", 10), line(catalog, "P-0053", 2), line(catalog, "P-0002", 3)]
+    message = await run(tools(catalog)["get_shortlist"], {"state": {"shortlist": shortlist, "pending": {}}})
+
+    payload = tool_message_payload(message)
+    expected = round(10 * catalog.get("P-0001")["price"] + 3 * catalog.get("P-0002")["price"], 2)
+    assert payload["items"] == shortlist
+    assert payload["totals"] == {"MYR": expected}
+    assert payload["unpriced"] == ["P-0053"]
+    assert "P-0053" in payload["note"]
+
+
+async def test_get_shortlist_empty(catalog):
+    message = await run(tools(catalog)["get_shortlist"], {"state": {"shortlist": [], "pending": {}}})
+
+    payload = tool_message_payload(message)
+    assert (payload["items"], payload["totals"], payload["unpriced"]) == ([], {}, [])
+    assert payload["message"]
+
+
+async def test_get_shortlist_large_fits_and_total_counts_every_line(catalog):
+    shortlist = [line(catalog, row["id"], 2) for row in catalog.all()]
+    message = await run(tools(catalog)["get_shortlist"], {"state": {"shortlist": shortlist, "pending": {}}})
+
+    payload = tool_message_payload(message)
+    priced = sum(2 * row["price"] for row in catalog.all() if row["price"] is not None)
+    assert payload["totals"] == {"MYR": round(priced, 2)}
+    assert payload["unpriced"] == ["P-0053", "0090012"]
+    assert payload["truncated"] is True
+
+
+async def test_get_shortlist_never_reads_the_catalog(catalog, monkeypatch):
+    get_shortlist = tools(catalog)["get_shortlist"]
+
+    def boom(*args, **kwargs):
+        raise AssertionError("get_shortlist read the catalog")
+
+    for name in ("get", "all", "categories", "in_category"):
+        monkeypatch.setattr(catalog, name, boom)
+    message = await run(get_shortlist, {"state": {"shortlist": [line(Catalog(), "P-0001", 1)], "pending": {}}})
+    assert tool_message_payload(message)["items"][0]["product_id"] == "P-0001"
+
+
+# ---------------------------------------------------------------- what the model sees
+
+
+def test_model_facing_schemas_hide_injected_arguments(catalog):
+    by_name = tools(catalog)
+    props = {name: t.tool_call_schema.model_json_schema().get("properties", {}) for name, t in by_name.items()}
+
+    assert set(props) == {"search_products", "get_product_details", "add_to_shortlist", "get_shortlist"}
+    assert set(props["search_products"]) == {"query", "quantity", "category"}
+    assert set(props["get_product_details"]) == {"product_id"}
+    assert set(props["add_to_shortlist"]) == {"items", "replace"}
+    assert props["get_shortlist"] == {}
+    schema = by_name["add_to_shortlist"].tool_call_schema.model_json_schema()
+    item_quantity = next(iter(schema["$defs"].values()))["properties"]["quantity"]
+    for quantity in (props["search_products"]["quantity"], item_quantity):
+        assert (quantity["type"], quantity["minimum"], quantity["maximum"]) == ("integer", 1, 10_000)
+        assert "1 to 10,000" in quantity["description"]
+    for each in by_name.values():
+        assert each.description and "\n    " not in each.description
