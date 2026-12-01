@@ -1,0 +1,375 @@
+"""The assembled agent: model config, both middlewares, the system prompt and `build_agent`.
+
+Every end-to-end test runs the real `create_agent` graph from `build_agent` with the real tools,
+state schema and reducers, driven by a `ScriptedChatModel` through `ainvoke`. Search outcomes come
+from a per-query stub, so there is no embedding model, no network and no API key.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
+
+from agent_app.agent import SYSTEM_PROMPT, build_agent
+from agent_app.config import ConfigError, make_model
+from agent_app.middleware import MAX_CONTEXT_CHARS, guard_tool_results
+from agent_app.search import Decision, Hit, SentenceTransformerEmbedder
+from agent_app.services import MAX_TOOL_CHARS, Catalog, compact_row
+from tests.scripted_model import ScriptedChatModel
+
+ENV_VARS = ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL")
+PLACEHOLDER_KEY = "placeholder-not-a-real-key"
+
+
+class QuerySearch:
+    """A fixed Decision per query; an unknown query gives no_results."""
+
+    def __init__(self, decisions: dict[str, Decision]) -> None:
+        self.decisions = decisions
+
+    def decide(self, query: str, category: str | None = None) -> Decision:
+        return self.decisions.get(query, Decision("no_results", []))
+
+
+class BrokenSearch:
+    def decide(self, query: str, category: str | None = None) -> Decision:
+        raise RuntimeError("index exploded")
+
+
+def selected(product_id: str) -> Decision:
+    return Decision("selected", [Hit(product_id, 0.9, 0.0, 0.0, False)])
+
+
+def ambiguous(*product_ids: str) -> Decision:
+    return Decision("needs_clarification", [Hit(pid, 0.5, 0.0, 0.0, False) for pid in product_ids])
+
+
+def calls(*specs: tuple[str, dict, str]) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": n, "args": a, "id": i} for n, a, i in specs])
+
+
+def tool_messages(messages: list) -> list[ToolMessage]:
+    return [m for m in messages if isinstance(m, ToolMessage)]
+
+
+def system_text(seen_call: list) -> str:
+    first = seen_call[0]
+    assert isinstance(first, SystemMessage)
+    assert sum(isinstance(m, SystemMessage) for m in seen_call) == 1
+    return first.content
+
+
+@pytest.fixture(scope="module")
+def catalog() -> Catalog:
+    return Catalog()
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for name in ENV_VARS:
+        # setenv records the original state (even "absent"), so whatever load_dotenv writes
+        # during the test is undone at teardown; delenv alone records nothing for an absent name.
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    return monkeypatch
+
+
+# ---------------------------------------------------------------- config
+
+
+def test_make_model_requires_key(clean_env):
+    clean_env.setenv("LLM_MODEL", "some/model")
+    clean_env.setenv("LLM_API_KEY", "   ")  # .env.example ships it empty: blank counts as missing
+
+    with pytest.raises(ConfigError) as info:
+        make_model(dotenv_path=None)
+
+    assert "LLM_API_KEY" in str(info.value)
+    assert ".env.example" in str(info.value)
+
+
+def test_make_model_requires_model_and_never_shows_the_key(clean_env):
+    clean_env.setenv("LLM_API_KEY", PLACEHOLDER_KEY)
+
+    with pytest.raises(ConfigError) as info:
+        make_model(dotenv_path=None)
+
+    assert "LLM_MODEL" in str(info.value)
+    assert PLACEHOLDER_KEY not in str(info.value)
+
+
+def test_make_model_builds_chat_openai_offline(clean_env):
+    clean_env.setenv("LLM_API_KEY", PLACEHOLDER_KEY)
+    clean_env.setenv("LLM_MODEL", "some/model:free")
+    clean_env.setenv("LLM_BASE_URL", "")  # empty falls back to OpenRouter
+
+    model = make_model(dotenv_path=None)
+
+    assert isinstance(model, ChatOpenAI)
+    assert model.model_name == "some/model:free"
+    assert model.openai_api_base == "https://openrouter.ai/api/v1"
+    assert model.temperature == 0
+    assert model.request_timeout and model.max_retries
+    assert PLACEHOLDER_KEY not in repr(model)
+
+
+def test_make_model_reads_the_given_dotenv_file(clean_env, tmp_path):
+    env_file = tmp_path / "test.env"
+    env_file.write_text(
+        f"LLM_API_KEY={PLACEHOLDER_KEY}\nLLM_MODEL=from/file\nLLM_BASE_URL=http://localhost:9/v1\n"
+    )
+
+    model = make_model(dotenv_path=env_file)
+
+    assert model.model_name == "from/file"
+    assert model.openai_api_base == "http://localhost:9/v1"
+
+
+# ---------------------------------------------------------------- model-call middleware
+
+
+async def test_middleware_injects_shortlist_and_pending_into_system_message(catalog):
+    search = QuerySearch({"bolt": ambiguous("P-0001", "P-0002", "P-0003")})
+    model = ScriptedChatModel([
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0004", "quantity": 4}]}, "a1")),
+        calls(("search_products", {"query": "bolt", "quantity": 5}, "s1")),
+        AIMessage("Which one did you mean?"),
+    ])
+    agent = build_agent(model, catalog=catalog, search=search)
+
+    await agent.ainvoke({"messages": [HumanMessage("4 hex nuts, and 5 bolts")]})
+
+    first, second, third = (system_text(seen) for seen in model.seen)
+    assert "Shortlist: empty" in first and "Pending: none" in first
+    assert "P-0004" in second and catalog.get("P-0004")["name"] in second and "qty 4" in second
+    assert "Pending: none" in second
+    assert '"bolt"' in third and "quantity 5" in third and "P-0001, P-0002, P-0003" in third
+    assert "P-0004" in third  # the shortlist is still shown
+
+
+async def test_system_prompt_reaches_model_with_context_block_and_base_intact(catalog):
+    model = ScriptedChatModel([AIMessage("hello")])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
+
+    await agent.ainvoke({"messages": [HumanMessage("hi")]})
+
+    text = system_text(model.seen[0])
+    assert text.startswith(SYSTEM_PROMPT + "\n\n")
+    block = text[len(SYSTEM_PROMPT):]
+    assert "Shortlist: empty" in block
+    assert SYSTEM_PROMPT not in block
+
+
+async def test_context_block_is_capped_and_keeps_pending(catalog):
+    every_line = [
+        {"product_id": row["id"], "name": row["name"], "quantity": 9999,
+         "unit_price": row["price"], "currency": row["currency"]}
+        for row in catalog.all()
+    ]
+    long_query = "bolt " + "x" * 3000
+    pending = {long_query: {"quantity": 3, "choices": ["P-0001", "P-0002"]}}
+    model = ScriptedChatModel([AIMessage("ok")])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
+
+    await agent.ainvoke({"messages": [HumanMessage("hi")], "shortlist": every_line, "pending": pending})
+
+    block = system_text(model.seen[0])[len(SYSTEM_PROMPT):]
+    assert len(block) <= MAX_CONTEXT_CHARS
+    assert "cut" in block and "get_shortlist" in block
+    assert "quantity 3" in block and "P-0001, P-0002" in block  # pending survives the cut
+    assert "x" * 200 not in block  # free-text queries are shortened
+
+
+async def test_context_block_tolerates_malformed_entries(catalog):
+    model = ScriptedChatModel([AIMessage("ok")])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
+
+    await agent.ainvoke({
+        "messages": [HumanMessage("hi")],
+        "shortlist": [{"product_id": "P-0001", "name": None, "quantity": 1, "unit_price": None, "currency": None}],
+        "pending": {"weird": {}},
+    })
+
+    block = system_text(model.seen[0])[len(SYSTEM_PROMPT):]
+    assert "P-0001" in block and '"weird"' in block
+
+
+# ---------------------------------------------------------------- end to end
+
+
+async def test_build_agent_defaults_load_no_embedding_model(monkeypatch):
+    def refuse(self):
+        raise AssertionError("the embedding model must load on the first search, not at build time")
+
+    monkeypatch.setattr(SentenceTransformerEmbedder, "_load", refuse)
+    model = ScriptedChatModel([AIMessage("hello")])
+
+    result = await build_agent(model).ainvoke({"messages": [HumanMessage("hi")]})
+
+    assert result["messages"][-1].content == "hello"
+    assert result["shortlist"] == [] and result["pending"] == {}
+
+
+async def test_agent_batch_partial_failure_end_to_end(catalog):
+    search = QuerySearch({
+        "hex bolt m12 50": selected("P-0001"),
+        "cable gland": ambiguous("P-0002", "P-0003", "P-0004"),
+    })
+    model = ScriptedChatModel([
+        calls(
+            ("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1"),
+            ("search_products", {"query": "cable gland", "quantity": 3}, "s2"),
+        ),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1")),
+        AIMessage("Added 5 x P-0001. Which cable gland did you mean?"),
+    ])
+    agent = build_agent(model, catalog=catalog, search=search)
+
+    result = await agent.ainvoke({"messages": [HumanMessage("add 5 of hex bolt m12 50 and 3 of cable gland")]})
+
+    assert [(line["product_id"], line["quantity"]) for line in result["shortlist"]] == [("P-0001", 5)]
+    assert result["pending"] == {"cable gland": {"quantity": 3, "choices": ["P-0002", "P-0003", "P-0004"]}}
+    assert result["selected_product"] == compact_row(catalog.get("P-0001"))
+    statuses = [json.loads(m.content).get("status") for m in tool_messages(model.seen[1])]
+    assert statuses == ["selected", "needs_clarification"]
+    assert "P-0002, P-0003, P-0004" in system_text(model.seen[2])
+
+
+async def test_agent_merges_quantities_across_turns(catalog):
+    model = ScriptedChatModel([
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1")),
+        AIMessage("Added 5."),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 2}]}, "a2")),
+        AIMessage("Added 2 more."),
+    ])
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=QuerySearch({}))
+    config = {"configurable": {"thread_id": "merge-thread"}}
+
+    await agent.ainvoke({"messages": [HumanMessage("add 5 of P-0001")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("add 2 more")]}, config)
+
+    state = (await agent.aget_state(config)).values
+    assert len(state["shortlist"]) == 1
+    assert state["shortlist"][0]["quantity"] == 7
+    assert "qty 5" in system_text(model.seen[2])  # turn 2 starts with turn 1's shortlist in context
+
+
+async def test_parallel_searches_in_one_turn_through_build_agent(catalog):
+    search = QuerySearch({
+        "hex bolt": selected("P-0001"),
+        "gate valve": selected("P-0061"),
+        "washer": ambiguous("P-0005", "P-0004"),
+    })
+    model = ScriptedChatModel([
+        calls(
+            ("search_products", {"query": "hex bolt", "quantity": 5}, "s1"),
+            ("search_products", {"query": "washer", "quantity": 2}, "s2"),
+            ("search_products", {"query": "gate valve"}, "s3"),
+        ),
+        AIMessage("done"),
+    ])
+    agent = build_agent(model, catalog=catalog, search=search)
+
+    result = await agent.ainvoke({"messages": [HumanMessage("5 hex bolts, 2 washers and a gate valve")]})
+
+    assert [m.tool_call_id for m in tool_messages(model.seen[1])] == ["s1", "s2", "s3"]
+    assert result["selected_product"] == compact_row(catalog.get("P-0061"))  # last call wins
+    assert result["pending"] == {"washer": {"quantity": 2, "choices": ["P-0005", "P-0004"]}}
+    assert result["shortlist"] == []
+
+
+# ---------------------------------------------------------------- tool-call middleware
+
+
+async def test_schema_invalid_add_becomes_short_json_error_and_turn_completes(catalog):
+    huge = "P-0001:5," * 600  # about 5,000 characters of malformed `items`
+    model = ScriptedChatModel([
+        calls(("add_to_shortlist", {"items": huge}, "a1")),
+        AIMessage("Sorry, let me try that again."),
+    ])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
+
+    result = await agent.ainvoke({"messages": [HumanMessage("add stuff")]})
+
+    (message,) = tool_messages(model.seen[1])
+    assert message.status == "error" and message.tool_call_id == "a1"
+    assert len(message.content) <= MAX_TOOL_CHARS
+    payload = json.loads(message.content)
+    assert payload["status"] == "error"
+    assert "add_to_shortlist" in payload["message"] and "items" in payload["message"]
+    assert "P-0001:5,P-0001:5" not in message.content  # the arguments are not echoed
+    assert result["shortlist"] == []
+    assert result["messages"][-1].content == "Sorry, let me try that again."
+
+
+async def test_unknown_tool_name_is_a_short_json_error(catalog):
+    model = ScriptedChatModel([calls(("x" * 3000, {}, "u1")), AIMessage("ok")])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
+
+    await agent.ainvoke({"messages": [HumanMessage("hi")]})
+
+    (message,) = tool_messages(model.seen[1])
+    assert len(message.content) <= MAX_TOOL_CHARS
+    assert json.loads(message.content)["status"] == "error"
+
+
+async def test_unexpected_tool_exception_becomes_json_error(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "bolt"}, "s1")),
+        AIMessage("Search is not working right now."),
+    ])
+    agent = build_agent(model, catalog=catalog, search=BrokenSearch())
+
+    result = await agent.ainvoke({"messages": [HumanMessage("find a bolt")]})
+
+    (message,) = tool_messages(model.seen[1])
+    assert message.status == "error" and message.tool_call_id == "s1"
+    payload = json.loads(message.content)
+    assert payload["status"] == "error" and "search_products" in payload["message"]
+    assert result["messages"][-1].content == "Search is not working right now."
+
+
+def tool_request(name: str = "get_shortlist", call_id: str = "c1") -> ToolCallRequest:
+    return ToolCallRequest(tool_call={"name": name, "args": {}, "id": call_id}, tool=None, state={}, runtime=None)
+
+
+async def test_oversized_tool_message_is_capped():
+    async def handler(request):
+        return ToolMessage(content="y" * 5000, tool_call_id="c1", name="get_shortlist")
+
+    result = await guard_tool_results.awrap_tool_call(tool_request(), handler)
+
+    assert isinstance(result, ToolMessage) and result.tool_call_id == "c1"
+    assert len(result.content) <= MAX_TOOL_CHARS
+    payload = json.loads(result.content)
+    assert payload["status"] == "error" and "too long" in payload["message"]
+
+
+async def test_oversized_command_message_is_capped_and_update_kept():
+    async def handler(request):
+        return Command(update={
+            "shortlist": [{"product_id": "P-0001"}],
+            "messages": [ToolMessage(content="z" * 5000, tool_call_id="c1")],
+        })
+
+    result = await guard_tool_results.awrap_tool_call(tool_request("add_to_shortlist"), handler)
+
+    assert isinstance(result, Command)
+    assert result.update["shortlist"] == [{"product_id": "P-0001"}]
+    (message,) = result.update["messages"]
+    assert message.tool_call_id == "c1" and len(message.content) <= MAX_TOOL_CHARS
+    assert json.loads(message.content)["status"] == "error"
+
+
+async def test_command_within_cap_passes_through_unchanged():
+    original = Command(update={"messages": [ToolMessage(content='{"ok": 1}', tool_call_id="c1")]})
+
+    async def handler(request):
+        return original
+
+    assert await guard_tool_results.awrap_tool_call(tool_request(), handler) is original

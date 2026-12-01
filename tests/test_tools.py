@@ -154,8 +154,36 @@ async def test_search_with_invalid_quantity_does_not_set_pending(catalog, quanti
     stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0002", 0.45)])
     command = await run(tools(catalog, stub)["search_products"], {"query": "bolt", "quantity": quantity})
 
-    assert message_payload(command)["status"] == "needs_clarification"
+    payload = message_payload(command)
+    assert payload["status"] == "needs_clarification"
     assert "pending" not in command.update
+    assert "not remembered" in payload["quantity_note"] and "1 to 10,000" in payload["quantity_note"]
+
+
+async def test_clarification_has_no_quantity_note_when_quantity_is_valid_or_absent(catalog):
+    stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0002", 0.45)])
+    search_products = tools(catalog, stub)["search_products"]
+    for args in ({"query": "bolt", "quantity": 5}, {"query": "bolt"}, {"query": "bolt", "quantity": None}):
+        assert "quantity_note" not in message_payload(await run(search_products, args)), args
+
+
+def test_search_description_says_what_to_do_after_the_pick(catalog):
+    description = " ".join(tools(catalog)["search_products"].description.split())
+    assert "call get_product_details for the picked id, then add_to_shortlist with the remembered quantity" in description
+
+
+async def test_clarification_worst_case_with_quantity_note_keeps_five_choices(catalog):
+    longest = sorted(catalog.all(), key=lambda row: len(json.dumps(choice_row(row))), reverse=True)[:5]
+    stub = StubSearch("needs_clarification", [(row["id"], 0.123456789) for row in longest])
+    command = await run(
+        tools(catalog, stub)["search_products"],
+        {"query": "x" * 300, "quantity": "5" * 3000, "category": "Electrical"},
+    )
+
+    payload = message_payload(command)
+    assert len(payload["choices"]) == 5
+    assert "not remembered" in payload["quantity_note"]
+    assert "5" * 50 not in json.dumps(payload)  # the bad value itself is not echoed
 
 
 async def test_search_no_results_has_suggestions(catalog):

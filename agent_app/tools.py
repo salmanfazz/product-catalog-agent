@@ -36,6 +36,10 @@ Quantity = Annotated[
 
 _UNKNOWN_ID = "unknown_id: no product has that id; use search_products to find it."
 _BAD_QUANTITY = "invalid_quantity: quantity must be a whole number from 1 to 10,000."
+_QUANTITY_NOT_REMEMBERED = (
+    "The quantity given was not remembered: it must be a whole number from 1 to 10,000. "
+    "Ask for it again after the user picks."
+)
 
 
 def valid_quantity(value: Any) -> bool:
@@ -114,8 +118,9 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
 
         Pass `quantity` when the user said how many, so it is remembered while they choose.
         Returns JSON with "status": "selected" (one confident match in "product", now the
-        selected product), "needs_clarification" (up to 5 "choices" to show the user; they pick
-        one, then call get_product_details) or "no_results" (with category "suggestions").
+        selected product), "needs_clarification" (up to 5 "choices" to show the user; after they
+        pick one, call get_product_details for the picked id, then add_to_shortlist with the
+        remembered quantity if one is pending) or "no_results" (with category "suggestions").
         Scores and "confidence" are 0..1.
         """
         decision = await asyncio.to_thread(search.decide, query, category)
@@ -143,6 +148,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
             }
             if valid_quantity(quantity):
                 update["pending"] = {query: {"quantity": quantity, "choices": [hit.id for hit in hits]}}
+            elif quantity is not None:
+                payload["quantity_note"] = _QUANTITY_NOT_REMEMBERED
         update["messages"] = [_message(payload, tool_call_id)]
         return Command(update=update)
 
