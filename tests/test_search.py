@@ -201,11 +201,22 @@ def test_top_k_of_one_still_compares_against_runner_up():
 
 @pytest.mark.parametrize(
     "query",
-    ["", "   ", "!!!", "#" * 5000, "qzxv" * 1250],
-    ids=["empty", "spaces", "punctuation", "5000-punctuation", "5000-nonsense-token"],
+    ["", "   ", "!!!", "#" * 5000],
+    ids=["empty", "spaces", "punctuation", "5000-punctuation"],
 )
 def test_garbage_query_is_no_results(query):
-    decision = _fake_search().decide(query)
+    # ConstantEmbedder gives every product sem 1.0, so the min_sem branch cannot produce
+    # no_results here: only the "no letters or digits" guard can.
+    search = _fake_search(embedder=ConstantEmbedder())
+    decision = search.decide(query)
+    assert decision.status == "no_results"
+    assert decision.hits == []
+    assert search.rank(query) == []
+
+
+def test_long_nonsense_query_is_no_results():
+    # One 5,000-char token that matches nothing: kw 0 and (fake) sem 0, so min_sem decides.
+    decision = _fake_search().decide("qzxv" * 1250)
     assert decision.status == "no_results"
     assert decision.hits == []
 
