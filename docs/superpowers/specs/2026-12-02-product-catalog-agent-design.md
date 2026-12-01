@@ -51,6 +51,13 @@ Anti-goals (a failure even if it technically works)
 - Tools: `search_products`, `get_product_details`, `add_to_shortlist`, `get_shortlist`.
   Use `InjectedState` where a tool reads state. Tools return `Dict[str, Any]` or a
   LangGraph `Command`.
+- The brief's tool table (an image on the page, re-read 2 Dec) sets the required
+  behaviour per tool: `search_products` "returns scored results with a confidence";
+  `get_product_details` "takes a product id, returns price, stock, description";
+  `add_to_shortlist` "must go through a custom state reducer that merges by id and sums
+  quantities"; `get_shortlist` shows "the shortlist with a running total" and "reads agent
+  state, not the catalog". So every `search_products` result carries a `confidence` and a
+  `score` per product.
 - Every tool result must fit in 2,000 characters. Some catalog rows exceed that. We
   decide what to drop and say why in the write-up.
 - `search_products` return behaviour: one high-confidence match auto-selects and updates
