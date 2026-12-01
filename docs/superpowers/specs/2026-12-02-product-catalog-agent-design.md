@@ -66,7 +66,6 @@ Anti-goals (a failure even if it technically works)
 - Submit a GitHub repo with separate modules for state, tools, agent and services,
   `requirements.txt`, a README with setup and run instructions, the write-up and the
   demo.
-  The user must confirm the exact date.
 - Write-up (1 to 2 pages): (a) scoring formula, weights, thresholds, trade-offs and when
   auto-select goes wrong; (b) what we verified about `CatalogService` and how, and what
   was wrong; (c) eval numbers before and after, with failing query names; (d) what stops
