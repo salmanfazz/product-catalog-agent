@@ -26,8 +26,9 @@
 - **Reproducibility.**
   - Every config is written out in `eval/run_eval.py`, so changing the `SearchConfig`
     defaults does not change any run.
-  - The script sets `HF_HUB_OFFLINE=1` unless the variable is already set, so the model loads
-    from the local cache and the Hub is never contacted.
+  - No LLM and no API key, and no environment variable to set. `SentenceTransformerEmbedder`
+    loads all-MiniLM-L6-v2 from the Hugging Face cache when it is there, without contacting
+    the Hub, and downloads it once when it is not.
   - Re-running all three configs gave byte-identical JSON (scores rounded to 3 decimals, keys
     sorted, no timestamps).
   - Another machine or torch build could still move an embedding in the third decimal, which
@@ -38,10 +39,6 @@
 .venv/bin/python eval/run_eval.py --config untuned  # -> eval/results/untuned.json
 .venv/bin/python eval/run_eval.py --config tuned    # -> eval/results/tuned.json
 ```
-
-On a machine without all-MiniLM-L6-v2 in the Hugging Face cache, download it once first,
-for example with `HF_HUB_OFFLINE=0 .venv/bin/python eval/run_eval.py --config untuned`. After
-that the offline default works.
 
 ## Results
 

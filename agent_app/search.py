@@ -55,7 +55,10 @@ class SentenceTransformerEmbedder:
             if self._model is None:
                 from sentence_transformers import SentenceTransformer  # heavy import, deferred
 
-                self._model = SentenceTransformer(self.model_name)
+                try:  # cached model: load it without contacting the Hub (works with no network)
+                    self._model = SentenceTransformer(self.model_name, local_files_only=True)
+                except OSError:  # not cached on this machine: download it once
+                    self._model = SentenceTransformer(self.model_name)
         return self._model
 
     def encode(self, texts: list[str]) -> np.ndarray:

@@ -17,16 +17,15 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:  # running a script in eval/ puts eval/, not the repo root, on sys.path
     sys.path.insert(0, str(ROOT))
-# The eval runs offline: load all-MiniLM-L6-v2 from the local Hugging Face cache, never the Hub.
-# Set HF_HUB_OFFLINE=0 yourself for the one-time download on a machine without the model.
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# No LLM and no API key, and no environment variable to set. SentenceTransformerEmbedder loads
+# all-MiniLM-L6-v2 from the Hugging Face cache when it is there (no network needed) and
+# downloads it once when it is not.
 
 from agent_app.evaluation import evaluate, summarise  # noqa: E402
 from agent_app.search import HybridSearch, SearchConfig, SentenceTransformerEmbedder  # noqa: E402
