@@ -1,10 +1,13 @@
 """Tests for hybrid search (keyword + embeddings) and the select / clarify / no-results decision.
 
 Fast tests use `FakeEmbedder` and never load the real model. Every test of `decide` passes an
-explicit `SearchConfig`, so changing the defaults (Task 5) cannot break them.
+explicit `SearchConfig`, so changing the defaults (Task 5) cannot break them. The exceptions are
+deliberate: `test_shipped_defaults_are_the_tuned_config` and the slow real-model tests
+(`real_search`) check the shipped `SearchConfig()` defaults.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
 import time
@@ -30,7 +33,7 @@ from tests.conftest import FakeEmbedder
 # Written out in full on purpose: these must not follow the defaults.
 CONFIG = SearchConfig(
     w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
-    floor=0.55, margin=0.10, min_sem=0.25, top_k=5,
+    floor=0.55, margin=0.10, min_sem=0.25, top_k=5, exact_code_only=False,
 )
 
 
@@ -90,13 +93,28 @@ def test_merge_score_bounds():
 
 
 def test_exact_code_ranks_first(search):
-    # P-0002's code (FST-HB-M12X50-HD) contains this code, so P-0002 is also kw 1 / exact; the
-    # fake embedder gives both sem 0, and the id tie-break decides. With the real model P-0001
-    # wins on its higher sem (scores 0.774 vs 0.744 at the untuned weights).
+    # Default config (exact_code_only=True): only P-0001's code equals the query, so it alone is
+    # exact. P-0002 (code FST-HB-M12X50-HD) is still kw 1. With exact_code_only=False both are
+    # exact; see test_exact_code_only_needs_the_whole_code.
     hits = search.rank("FST-HB-M12X50")
     assert hits[0].id == "P-0001"
     assert hits[0].exact is True
     assert hits[0].kw == 1.0
+
+
+@pytest.mark.parametrize(
+    ("exact_code_only", "expected_exact"),
+    [
+        # Substring rule: the query is inside P-0002's code too, and inside P-0042's *name*.
+        (False, {"FST-HB-M12X50": {"P-0001", "P-0002"}, "TORQMAX": {"P-0042", "P-0043"}}),
+        # Whole-code rule: only the product whose code is the query (P-0043's code is TORQMAX).
+        (True, {"FST-HB-M12X50": {"P-0001"}, "TORQMAX": {"P-0043"}}),
+    ],
+)
+def test_exact_code_only_needs_the_whole_code(exact_code_only, expected_exact):
+    search = _fake_search(dataclasses.replace(CONFIG, exact_code_only=exact_code_only))
+    for query, ids in expected_exact.items():
+        assert {hit.id for hit in search.rank(query, limit=63) if hit.exact} == ids, query
 
 
 def test_category_filter_applies(search):
@@ -238,24 +256,31 @@ def test_decision_hits_capped_at_top_k():
     assert len(_fake_search().decide("cable").hits) == 5
 
 
+def test_shipped_defaults_are_the_tuned_config():
+    # docs/eval-notes.md, "Shipped config": the untuned (Task 4) values plus exact_code_only=True.
+    assert SearchConfig() == SearchConfig(
+        w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
+        floor=0.55, margin=0.10, min_sem=0.30, top_k=5, exact_code_only=True,
+    )
+
+
 # ---------------------------------------------------------------- slow: real model
 
 EVAL = json.loads((Path(__file__).parent.parent / "eval" / "queries.json").read_text())
 OFF_CATALOG = ["pizza", "iphone charger", "banana bread recipe"]
-CALIBRATED = SearchConfig(
-    w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
-    floor=0.55, margin=0.10, min_sem=0.30, top_k=5,
-)
 # No min_sem separates all three off-catalog queries from all 20 eval queries:
 # "dynabolt" (no keyword match; best sem 0.247, and its best hit P-0017 is the wrong product)
 # scores below "iphone charger" (0.261). min_sem=0.30 keeps the off-catalog queries out and
 # turns "dynabolt" into no_results too. See docs/eval-notes.md, "min_sem calibration".
+# The shipped tuning change (exact_code_only) does not move this for these queries: it only
+# lowers hits with kw 1, and the min_sem rule only applies when the best hit has kw 0.
 KNOWN_COLLISIONS = {"dynabolt"}
 
 
 @pytest.fixture(scope="module")
 def real_search() -> HybridSearch:
-    return HybridSearch(Catalog(), config=CALIBRATED, embedder=SentenceTransformerEmbedder())
+    """The shipped configuration (SearchConfig defaults) with the real model."""
+    return HybridSearch(Catalog(), config=SearchConfig(), embedder=SentenceTransformerEmbedder())
 
 
 @pytest.mark.slow

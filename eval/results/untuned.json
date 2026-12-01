@@ -1,0 +1,1104 @@
+{
+  "config": "untuned",
+  "failures": [
+    {
+      "expected": "P-0043",
+      "got": "P-0042",
+      "query": "TORQMAX"
+    },
+    {
+      "expected": "P-0050",
+      "got": "P-0029",
+      "query": "disposable hand protection"
+    },
+    {
+      "expected": "P-0007",
+      "got": "P-0017",
+      "query": "dynabolt"
+    }
+  ],
+  "outcomes": {
+    "auto_correct": 5,
+    "auto_wrong": 1,
+    "clarified_expected_in_top5": 13,
+    "clarified_expected_missing": 0,
+    "no_results": 1
+  },
+  "queries": [
+    {
+      "expected_id": "P-0001",
+      "outcome": "clarified_expected_in_top5",
+      "query": "hex bolt m12 50",
+      "status": "needs_clarification",
+      "top1_id": "P-0001",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0001",
+          "kw": 1.0,
+          "score": 0.742,
+          "sem": 0.729
+        },
+        {
+          "exact": false,
+          "id": "P-0002",
+          "kw": 1.0,
+          "score": 0.718,
+          "sem": 0.666
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.5,
+          "score": 0.545,
+          "sem": 0.716
+        },
+        {
+          "exact": false,
+          "id": "P-0009",
+          "kw": 0.5,
+          "score": 0.514,
+          "sem": 0.636
+        },
+        {
+          "exact": false,
+          "id": "P-0004",
+          "kw": 0.5,
+          "score": 0.484,
+          "sem": 0.56
+        }
+      ],
+      "top5_ids": [
+        "P-0001",
+        "P-0002",
+        "P-0003",
+        "P-0009",
+        "P-0004"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0001",
+      "outcome": "clarified_expected_in_top5",
+      "query": "FST-HB-M12X50",
+      "status": "needs_clarification",
+      "top1_id": "P-0001",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": true,
+          "id": "P-0001",
+          "kw": 1.0,
+          "score": 0.774,
+          "sem": 0.414
+        },
+        {
+          "exact": true,
+          "id": "P-0002",
+          "kw": 1.0,
+          "score": 0.744,
+          "sem": 0.333
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.667,
+          "score": 0.487,
+          "sem": 0.398
+        },
+        {
+          "exact": false,
+          "id": "P-0009",
+          "kw": 0.667,
+          "score": 0.465,
+          "sem": 0.344
+        },
+        {
+          "exact": false,
+          "id": "P-0006",
+          "kw": 0.333,
+          "score": 0.362,
+          "sem": 0.409
+        }
+      ],
+      "top5_ids": [
+        "P-0001",
+        "P-0002",
+        "P-0003",
+        "P-0009",
+        "P-0006"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0032",
+      "outcome": "auto_correct",
+      "query": "18 watt led panel",
+      "status": "selected",
+      "top1_id": "P-0032",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0032",
+          "kw": 0.75,
+          "score": 0.656,
+          "sem": 0.755
+        },
+        {
+          "exact": false,
+          "id": "P-0033",
+          "kw": 0.5,
+          "score": 0.511,
+          "sem": 0.629
+        },
+        {
+          "exact": false,
+          "id": "P-0044",
+          "kw": 0.25,
+          "score": 0.196,
+          "sem": 0.261
+        },
+        {
+          "exact": false,
+          "id": "P-0046",
+          "kw": 0.25,
+          "score": 0.192,
+          "sem": 0.249
+        },
+        {
+          "exact": false,
+          "id": "P-0047",
+          "kw": 0.25,
+          "score": 0.187,
+          "sem": 0.236
+        }
+      ],
+      "top5_ids": [
+        "P-0032",
+        "P-0033",
+        "P-0044",
+        "P-0046",
+        "P-0047"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0002",
+      "outcome": "clarified_expected_in_top5",
+      "query": "heavy duty galvanised hex bolt m12",
+      "status": "needs_clarification",
+      "top1_id": "P-0002",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0002",
+          "kw": 0.5,
+          "score": 0.56,
+          "sem": 0.755
+        },
+        {
+          "exact": false,
+          "id": "P-0001",
+          "kw": 0.5,
+          "score": 0.539,
+          "sem": 0.701
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.333,
+          "score": 0.474,
+          "sem": 0.699
+        },
+        {
+          "exact": false,
+          "id": "P-0009",
+          "kw": 0.333,
+          "score": 0.464,
+          "sem": 0.672
+        },
+        {
+          "exact": false,
+          "id": "P-0004",
+          "kw": 0.333,
+          "score": 0.437,
+          "sem": 0.603
+        }
+      ],
+      "top5_ids": [
+        "P-0002",
+        "P-0001",
+        "P-0003",
+        "P-0009",
+        "P-0004"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0011",
+      "outcome": "clarified_expected_in_top5",
+      "query": "CBL-PVC-25",
+      "status": "needs_clarification",
+      "top1_id": "P-0011",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": true,
+          "id": "P-0011",
+          "kw": 1.0,
+          "score": 0.65,
+          "sem": 0.29
+        },
+        {
+          "exact": true,
+          "id": "P-0012",
+          "kw": 1.0,
+          "score": 0.642,
+          "sem": 0.27
+        },
+        {
+          "exact": false,
+          "id": "P-0059",
+          "kw": 0.667,
+          "score": 0.498,
+          "sem": 0.429
+        },
+        {
+          "exact": false,
+          "id": "P-0058",
+          "kw": 0.667,
+          "score": 0.472,
+          "sem": 0.36
+        },
+        {
+          "exact": false,
+          "id": "P-0010",
+          "kw": 0.667,
+          "score": 0.371,
+          "sem": 0.297
+        }
+      ],
+      "top5_ids": [
+        "P-0011",
+        "P-0012",
+        "P-0059",
+        "P-0058",
+        "P-0010"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0024",
+      "outcome": "auto_correct",
+      "query": "mcb 63 amp c curve",
+      "status": "selected",
+      "top1_id": "P-0024",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0024",
+          "kw": 0.8,
+          "score": 0.67,
+          "sem": 0.742
+        },
+        {
+          "exact": false,
+          "id": "P-0023",
+          "kw": 0.6,
+          "score": 0.536,
+          "sem": 0.595
+        },
+        {
+          "exact": false,
+          "id": "P-0025",
+          "kw": 0.6,
+          "score": 0.524,
+          "sem": 0.562
+        },
+        {
+          "exact": false,
+          "id": "P-0026",
+          "kw": 0.2,
+          "score": 0.228,
+          "sem": 0.393
+        },
+        {
+          "exact": false,
+          "id": "P-0015",
+          "kw": 0.2,
+          "score": 0.217,
+          "sem": 0.363
+        }
+      ],
+      "top5_ids": [
+        "P-0024",
+        "P-0023",
+        "P-0025",
+        "P-0026",
+        "P-0015"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0022",
+      "outcome": "clarified_expected_in_top5",
+      "query": "armoured cable 6mm",
+      "status": "needs_clarification",
+      "top1_id": "P-0022",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0022",
+          "kw": 0.667,
+          "score": 0.629,
+          "sem": 0.77
+        },
+        {
+          "exact": false,
+          "id": "P-0013",
+          "kw": 0.667,
+          "score": 0.608,
+          "sem": 0.715
+        },
+        {
+          "exact": false,
+          "id": "P-0020",
+          "kw": 0.667,
+          "score": 0.484,
+          "sem": 0.391
+        },
+        {
+          "exact": false,
+          "id": "P-0017",
+          "kw": 0.333,
+          "score": 0.399,
+          "sem": 0.505
+        },
+        {
+          "exact": false,
+          "id": "P-0018",
+          "kw": 0.333,
+          "score": 0.376,
+          "sem": 0.445
+        }
+      ],
+      "top5_ids": [
+        "P-0022",
+        "P-0013",
+        "P-0020",
+        "P-0017",
+        "P-0018"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0018",
+      "outcome": "clarified_expected_in_top5",
+      "query": "brass cable gland pg16",
+      "status": "needs_clarification",
+      "top1_id": "P-0018",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0018",
+          "kw": 0.75,
+          "score": 0.662,
+          "sem": 0.771
+        },
+        {
+          "exact": false,
+          "id": "P-0017",
+          "kw": 0.75,
+          "score": 0.623,
+          "sem": 0.67
+        },
+        {
+          "exact": false,
+          "id": "P-0013",
+          "kw": 0.25,
+          "score": 0.248,
+          "sem": 0.395
+        },
+        {
+          "exact": false,
+          "id": "P-0022",
+          "kw": 0.25,
+          "score": 0.242,
+          "sem": 0.38
+        },
+        {
+          "exact": false,
+          "id": "P-0021",
+          "kw": 0.25,
+          "score": 0.24,
+          "sem": 0.373
+        }
+      ],
+      "top5_ids": [
+        "P-0018",
+        "P-0017",
+        "P-0013",
+        "P-0022",
+        "P-0021"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0043",
+      "outcome": "auto_wrong",
+      "query": "TORQMAX",
+      "status": "selected",
+      "top1_id": "P-0042",
+      "top1_pass": false,
+      "top5_hits": [
+        {
+          "exact": true,
+          "id": "P-0042",
+          "kw": 1.0,
+          "score": 0.812,
+          "sem": 0.512
+        },
+        {
+          "exact": true,
+          "id": "P-0043",
+          "kw": 1.0,
+          "score": 0.56,
+          "sem": 0.055
+        },
+        {
+          "exact": false,
+          "id": "P-0017",
+          "kw": 0.0,
+          "score": 0.098,
+          "sem": 0.256
+        },
+        {
+          "exact": false,
+          "id": "P-0018",
+          "kw": 0.0,
+          "score": 0.09,
+          "sem": 0.235
+        },
+        {
+          "exact": false,
+          "id": "P-0015",
+          "kw": 0.0,
+          "score": 0.085,
+          "sem": 0.221
+        }
+      ],
+      "top5_ids": [
+        "P-0042",
+        "P-0043",
+        "P-0017",
+        "P-0018",
+        "P-0015"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0055",
+      "outcome": "clarified_expected_in_top5",
+      "query": "wd40",
+      "status": "needs_clarification",
+      "top1_id": "P-0055",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0055",
+          "kw": 0.0,
+          "score": 0.157,
+          "sem": 0.408
+        },
+        {
+          "exact": false,
+          "id": "P-0029",
+          "kw": 0.0,
+          "score": 0.095,
+          "sem": 0.248
+        },
+        {
+          "exact": false,
+          "id": "P-0037",
+          "kw": 0.0,
+          "score": 0.093,
+          "sem": 0.241
+        },
+        {
+          "exact": false,
+          "id": "P-0033",
+          "kw": 0.0,
+          "score": 0.092,
+          "sem": 0.24
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.0,
+          "score": 0.088,
+          "sem": 0.228
+        }
+      ],
+      "top5_ids": [
+        "P-0055",
+        "P-0029",
+        "P-0037",
+        "P-0033",
+        "P-0003"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0026",
+      "outcome": "clarified_expected_in_top5",
+      "query": "elcb",
+      "status": "needs_clarification",
+      "top1_id": "P-0026",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0026",
+          "kw": 0.0,
+          "score": 0.127,
+          "sem": 0.331
+        },
+        {
+          "exact": false,
+          "id": "P-0028",
+          "kw": 0.0,
+          "score": 0.106,
+          "sem": 0.275
+        },
+        {
+          "exact": false,
+          "id": "P-0025",
+          "kw": 0.0,
+          "score": 0.101,
+          "sem": 0.262
+        },
+        {
+          "exact": false,
+          "id": "P-0024",
+          "kw": 0.0,
+          "score": 0.098,
+          "sem": 0.254
+        },
+        {
+          "exact": false,
+          "id": "P-0015",
+          "kw": 0.0,
+          "score": 0.089,
+          "sem": 0.232
+        }
+      ],
+      "top5_ids": [
+        "P-0026",
+        "P-0028",
+        "P-0025",
+        "P-0024",
+        "P-0015"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0049",
+      "outcome": "clarified_expected_in_top5",
+      "query": "hard hat with vents",
+      "status": "needs_clarification",
+      "top1_id": "P-0049",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0049",
+          "kw": 0.0,
+          "score": 0.199,
+          "sem": 0.517
+        },
+        {
+          "exact": false,
+          "id": "P-0051",
+          "kw": 0.0,
+          "score": 0.142,
+          "sem": 0.37
+        },
+        {
+          "exact": false,
+          "id": "P-0061",
+          "kw": 0.0,
+          "score": 0.124,
+          "sem": 0.322
+        },
+        {
+          "exact": false,
+          "id": "P-0048",
+          "kw": 0.0,
+          "score": 0.117,
+          "sem": 0.304
+        },
+        {
+          "exact": false,
+          "id": "P-0002",
+          "kw": 0.0,
+          "score": 0.116,
+          "sem": 0.3
+        }
+      ],
+      "top5_ids": [
+        "P-0049",
+        "P-0051",
+        "P-0061",
+        "P-0048",
+        "P-0002"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0055",
+      "outcome": "clarified_expected_in_top5",
+      "query": "rust loosener can",
+      "status": "needs_clarification",
+      "top1_id": "P-0055",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0055",
+          "kw": 0.333,
+          "score": 0.193,
+          "sem": 0.167
+        },
+        {
+          "exact": false,
+          "id": "P-0061",
+          "kw": 0.0,
+          "score": 0.122,
+          "sem": 0.316
+        },
+        {
+          "exact": false,
+          "id": "P-0005",
+          "kw": 0.0,
+          "score": 0.115,
+          "sem": 0.298
+        },
+        {
+          "exact": false,
+          "id": "P-0004",
+          "kw": 0.0,
+          "score": 0.11,
+          "sem": 0.285
+        },
+        {
+          "exact": false,
+          "id": "P-0001",
+          "kw": 0.0,
+          "score": 0.109,
+          "sem": 0.284
+        }
+      ],
+      "top5_ids": [
+        "P-0055",
+        "P-0061",
+        "P-0005",
+        "P-0004",
+        "P-0001"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0050",
+      "outcome": "clarified_expected_in_top5",
+      "query": "disposable hand protection",
+      "status": "needs_clarification",
+      "top1_id": "P-0029",
+      "top1_pass": false,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0029",
+          "kw": 0.333,
+          "score": 0.205,
+          "sem": 0.201
+        },
+        {
+          "exact": false,
+          "id": "P-0050",
+          "kw": 0.0,
+          "score": 0.162,
+          "sem": 0.422
+        },
+        {
+          "exact": false,
+          "id": "P-0039",
+          "kw": 0.0,
+          "score": 0.147,
+          "sem": 0.383
+        },
+        {
+          "exact": false,
+          "id": "P-0038",
+          "kw": 0.0,
+          "score": 0.117,
+          "sem": 0.303
+        },
+        {
+          "exact": false,
+          "id": "P-0055",
+          "kw": 0.0,
+          "score": 0.115,
+          "sem": 0.299
+        }
+      ],
+      "top5_ids": [
+        "P-0029",
+        "P-0050",
+        "P-0039",
+        "P-0038",
+        "P-0055"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0052",
+      "outcome": "clarified_expected_in_top5",
+      "query": "fluorescent worker jacket",
+      "status": "needs_clarification",
+      "top1_id": "P-0052",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0052",
+          "kw": 0.0,
+          "score": 0.15,
+          "sem": 0.39
+        },
+        {
+          "exact": false,
+          "id": "P-0037",
+          "kw": 0.0,
+          "score": 0.098,
+          "sem": 0.254
+        },
+        {
+          "exact": false,
+          "id": "P-0048",
+          "kw": 0.0,
+          "score": 0.094,
+          "sem": 0.244
+        },
+        {
+          "exact": false,
+          "id": "P-0032",
+          "kw": 0.0,
+          "score": 0.085,
+          "sem": 0.221
+        },
+        {
+          "exact": false,
+          "id": "P-0051",
+          "kw": 0.0,
+          "score": 0.084,
+          "sem": 0.218
+        }
+      ],
+      "top5_ids": [
+        "P-0052",
+        "P-0037",
+        "P-0048",
+        "P-0032",
+        "P-0051"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0029",
+      "outcome": "clarified_expected_in_top5",
+      "query": "spike arrestor for switchboard",
+      "status": "needs_clarification",
+      "top1_id": "P-0029",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0029",
+          "kw": 0.0,
+          "score": 0.166,
+          "sem": 0.43
+        },
+        {
+          "exact": false,
+          "id": "P-0025",
+          "kw": 0.0,
+          "score": 0.124,
+          "sem": 0.321
+        },
+        {
+          "exact": false,
+          "id": "P-0030",
+          "kw": 0.0,
+          "score": 0.122,
+          "sem": 0.318
+        },
+        {
+          "exact": false,
+          "id": "P-0024",
+          "kw": 0.0,
+          "score": 0.12,
+          "sem": 0.311
+        },
+        {
+          "exact": false,
+          "id": "P-0031",
+          "kw": 0.0,
+          "score": 0.119,
+          "sem": 0.309
+        }
+      ],
+      "top5_ids": [
+        "P-0029",
+        "P-0025",
+        "P-0030",
+        "P-0024",
+        "P-0031"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0007",
+      "outcome": "no_results",
+      "query": "dynabolt",
+      "status": "no_results",
+      "top1_id": "P-0017",
+      "top1_pass": false,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0017",
+          "kw": 0.0,
+          "score": 0.095,
+          "sem": 0.247
+        },
+        {
+          "exact": false,
+          "id": "P-0001",
+          "kw": 0.0,
+          "score": 0.09,
+          "sem": 0.235
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.0,
+          "score": 0.09,
+          "sem": 0.234
+        },
+        {
+          "exact": false,
+          "id": "P-0009",
+          "kw": 0.0,
+          "score": 0.083,
+          "sem": 0.215
+        },
+        {
+          "exact": false,
+          "id": "P-0043",
+          "kw": 0.0,
+          "score": 0.082,
+          "sem": 0.214
+        }
+      ],
+      "top5_ids": [
+        "P-0017",
+        "P-0001",
+        "P-0003",
+        "P-0009",
+        "P-0043"
+      ],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0041",
+      "outcome": "auto_correct",
+      "query": "tape measure 5m",
+      "status": "selected",
+      "top1_id": "P-0041",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0041",
+          "kw": 0.667,
+          "score": 0.601,
+          "sem": 0.697
+        },
+        {
+          "exact": false,
+          "id": "P-0058",
+          "kw": 0.333,
+          "score": 0.335,
+          "sem": 0.338
+        },
+        {
+          "exact": false,
+          "id": "P-0057",
+          "kw": 0.333,
+          "score": 0.335,
+          "sem": 0.337
+        },
+        {
+          "exact": false,
+          "id": "P-0059",
+          "kw": 0.333,
+          "score": 0.22,
+          "sem": 0.239
+        },
+        {
+          "exact": false,
+          "id": "P-0021",
+          "kw": 0.333,
+          "score": 0.214,
+          "sem": 0.222
+        }
+      ],
+      "top5_ids": [
+        "P-0041",
+        "P-0058",
+        "P-0057",
+        "P-0059",
+        "P-0021"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0028",
+      "outcome": "auto_correct",
+      "query": "8 way distribution board",
+      "status": "selected",
+      "top1_id": "P-0028",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0028",
+          "kw": 1.0,
+          "score": 0.697,
+          "sem": 0.612
+        },
+        {
+          "exact": false,
+          "id": "P-0038",
+          "kw": 0.25,
+          "score": 0.175,
+          "sem": 0.206
+        },
+        {
+          "exact": false,
+          "id": "P-0032",
+          "kw": 0.25,
+          "score": 0.155,
+          "sem": 0.153
+        },
+        {
+          "exact": false,
+          "id": "P-0046",
+          "kw": 0.25,
+          "score": 0.133,
+          "sem": 0.097
+        },
+        {
+          "exact": false,
+          "id": "P-0006",
+          "kw": 0.25,
+          "score": 0.126,
+          "sem": 0.076
+        }
+      ],
+      "top5_ids": [
+        "P-0028",
+        "P-0038",
+        "P-0032",
+        "P-0046",
+        "P-0006"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0053",
+      "outcome": "auto_correct",
+      "query": "steel toe boots size 7",
+      "status": "selected",
+      "top1_id": "P-0053",
+      "top1_pass": true,
+      "top5_hits": [
+        {
+          "exact": false,
+          "id": "P-0053",
+          "kw": 0.6,
+          "score": 0.605,
+          "sem": 0.774
+        },
+        {
+          "exact": false,
+          "id": "P-0014",
+          "kw": 0.2,
+          "score": 0.103,
+          "sem": 0.067
+        },
+        {
+          "exact": false,
+          "id": "P-0061",
+          "kw": 0.0,
+          "score": 0.096,
+          "sem": 0.25
+        },
+        {
+          "exact": false,
+          "id": "P-0003",
+          "kw": 0.0,
+          "score": 0.096,
+          "sem": 0.25
+        },
+        {
+          "exact": false,
+          "id": "P-0001",
+          "kw": 0.0,
+          "score": 0.092,
+          "sem": 0.24
+        }
+      ],
+      "top5_ids": [
+        "P-0053",
+        "P-0014",
+        "P-0061",
+        "P-0003",
+        "P-0001"
+      ],
+      "top5_pass": true
+    }
+  ],
+  "search_config": {
+    "both_bonus": 0.1,
+    "both_threshold": 0.3,
+    "exact_bonus": 0.2,
+    "exact_code_only": false,
+    "floor": 0.55,
+    "margin": 0.1,
+    "min_sem": 0.3,
+    "top_k": 5,
+    "w_kw": 0.5,
+    "w_sem": 0.5
+  },
+  "top1": 17,
+  "top5": 19,
+  "total": 20
+}

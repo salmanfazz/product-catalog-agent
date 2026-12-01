@@ -2,7 +2,9 @@
 
 Scoring, per product (all parts in 0..1):
 - kw    = fraction of query tokens that are substrings of normalise(name + " " + code)
-- exact = normalise(query) equals normalise(code), or is a substring of normalise(name + " " + code)
+- exact = normalise(query) equals normalise(code) (the default, `exact_code_only=True`); with
+          `exact_code_only=False` (Task 4's rule) also when it is a substring of
+          normalise(name + " " + code). Why: docs/eval-notes.md, "The one tuning change".
 - sem   = cosine(query, name + category + description), clipped to 0..1
 - score = (w_sem*sem + w_kw*kw + exact_bonus*exact + both_bonus*[sem > t and kw > t])
           / (w_sem + w_kw + exact_bonus + both_bonus)          -> also 0..1
@@ -75,6 +77,7 @@ class SearchConfig:
     margin: float = 0.10
     min_sem: float = 0.30  # calibrated on the real model: docs/eval-notes.md, "min_sem calibration"
     top_k: int = 5
+    exact_code_only: bool = True  # the eval's one tuning change: docs/eval-notes.md, "Shipped config"
 
 
 @dataclass(frozen=True)
@@ -178,7 +181,10 @@ class HybridSearch:
         for i, sem in zip(candidates, sims):
             sem = float(sem)
             kw = keyword_score(tokens, self._name_codes[i])
-            exact = is_exact(norm_query, self._codes[i], self._name_codes[i])
+            if self.config.exact_code_only:
+                exact = norm_query == self._codes[i]  # norm_query is non-empty: tokens exist
+            else:
+                exact = is_exact(norm_query, self._codes[i], self._name_codes[i])
             hits.append(Hit(self._ids[i], merge_score(sem, kw, exact, self.config), sem, kw, exact))
         hits.sort(key=lambda hit: (-hit.score, hit.id))
         return hits

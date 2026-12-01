@@ -1,5 +1,102 @@
 # Eval notes
 
+## What the eval measures, and its limits
+
+- **What is called.** `eval/run_eval.py` calls `HybridSearch.rank` and `HybridSearch.decide`
+  (`agent_app/search.py`). That is the ranking and decision code the `search_products` tool
+  wraps. No agent and no LLM are involved. The `raw` run calls the starter kit's
+  `CatalogService.search` with its default arguments.
+- **Two different measures.**
+  - "Top-1" means the best-ranked hit, even where the tool would ask a clarification
+    question instead of picking it. "Top-5" means the expected product is among the first
+    five.
+  - The five outcome counts say what the agent would actually have done:
+    - `auto_correct`: selected the right product;
+    - `auto_wrong`: selected a wrong product;
+    - `clarified_expected_in_top5`: asked, with the right product among the choices;
+    - `clarified_expected_missing`: asked, without it;
+    - `no_results`: reported nothing found.
+- **The change is judged on the same 20 queries it was chosen with.** I picked it after
+  reading the untuned per-query results; TORQMAX and the two prefix-code queries are what made
+  me look at `exact`. So the tuned numbers are **not evidence that it generalises**. The
+  reasons it should help on unseen queries are argued below, but this eval does not test them.
+- **`min_sem` (0.30) was calibrated on only three off-catalog queries** (section below).
+- **The sentence-transformers backend was itself chosen using these 20 queries** (the spike
+  measured it on them). So even the untuned run is not an unbiased estimate.
+- **Reproducibility.**
+  - Every config is written out in `eval/run_eval.py`, so changing the `SearchConfig`
+    defaults does not change any run.
+  - The script sets `HF_HUB_OFFLINE=1` unless the variable is already set, so the model loads
+    from the local cache and the Hub is never contacted.
+  - Re-running all three configs gave byte-identical JSON (scores rounded to 3 decimals, keys
+    sorted, no timestamps).
+  - Another machine or torch build could still move an embedding in the third decimal, which
+    matters for TORQMAX (below).
+
+```
+.venv/bin/python eval/run_eval.py --config raw      # -> eval/results/raw.json
+.venv/bin/python eval/run_eval.py --config untuned  # -> eval/results/untuned.json
+.venv/bin/python eval/run_eval.py --config tuned    # -> eval/results/tuned.json
+```
+
+On a machine without all-MiniLM-L6-v2 in the Hugging Face cache, download it once first,
+for example with `HF_HUB_OFFLINE=0 .venv/bin/python eval/run_eval.py --config untuned`. After
+that the offline default works.
+
+## Results
+
+| run | top-1 | top-5 | auto_correct | auto_wrong | clarified_expected_in_top5 | clarified_expected_missing | no_results |
+|---|---|---|---|---|---|---|---|
+| raw (`CatalogService.search`) | 10/20 | 12/20 | n/a | n/a | n/a | n/a | n/a |
+| untuned (Task 4 config) | 17/20 | 19/20 | 5 | 1 | 13 | 0 | 1 |
+| tuned (untuned + `exact_code_only`) | 17/20 | 19/20 | 7 | 0 | 12 | 0 | 1 |
+
+`raw` makes no decisions, so it has no outcome counts.
+
+**raw: top-1 failures (10)**, query → what came first instead (none = no results at all):
+- `armoured cable 6mm` → P-0013 (P-0022 is 2nd)
+- `TORQMAX` → P-0042 (P-0043 is 2nd)
+- `wd40` → none
+- `elcb` → none
+- `hard hat with vents` → P-0016
+- `rust loosener can` → P-0061 (its only hit)
+- `disposable hand protection` → P-0029 (its only hit)
+- `fluorescent worker jacket` → none
+- `spike arrestor for switchboard` → P-0002
+- `dynabolt` → none
+
+The expected product is also missing from raw's top 5 for 8 of these: all except
+`armoured cable 6mm` and `TORQMAX`.
+
+**untuned: top-1 failures (3):**
+- `TORQMAX` → P-0042 (P-0043 is 2nd). This is also the one wrong auto-selection: P-0042 is
+  **selected** (`auto_wrong`).
+- `disposable hand protection` → P-0029 (P-0050 is 2nd; the query is clarified with P-0050
+  among the choices).
+- `dynabolt` → P-0017 (P-0007 is not in the top 5; the decision is `no_results`).
+
+All three are also raw failures. untuned fixes seven raw failures (`armoured cable 6mm`, `wd40`,
+`elcb`, `hard hat with vents`, `rust loosener can`, `fluorescent worker jacket`,
+`spike arrestor for switchboard`) and adds no new failure.
+
+**tuned: top-1 failures (3)**, the same three queries with the same wrong products:
+- `TORQMAX` → P-0042
+- `disposable hand protection` → P-0029
+- `dynabolt` → P-0017
+
+The difference is in the decisions: TORQMAX is now clarified instead of auto-selected (see below).
+
+**What changed between untuned and tuned** (every query whose rank, score, status or outcome moved):
+
+| query | rank | status | outcome |
+|---|---|---|---|
+| `FST-HB-M12X50` | unchanged (P-0001 first); P-0002 0.744 → 0.590 | needs_clarification → **selected** P-0001 | clarified_expected_in_top5 → **auto_correct** |
+| `CBL-PVC-25` | P-0011 still first; P-0012 0.642 → 0.489, 2nd → 3rd (P-0059 now 2nd) | needs_clarification → **selected** P-0011 | clarified_expected_in_top5 → **auto_correct** |
+| `TORQMAX` | unchanged (P-0042 first, now 0.658 instead of 0.812; P-0043 0.560 2nd) | selected → **needs_clarification** | auto_wrong → **clarified_expected_in_top5** |
+
+The other 17 queries have identical top-5 ids, scores, status and outcome in `untuned.json`
+and `tuned.json`.
+
 ## min_sem calibration
 
 `decide` returns `no_results` when the best hit has no keyword match (`kw == 0`) and its
@@ -56,3 +153,159 @@ rough threshold, not a proven boundary. The rule also cannot fire whenever any q
 substring of some name or code: keyword matching is substring-based, so short words match
 inside longer ones ("can" in "lubricant"), and an off-catalog query containing such a word
 gets `kw > 0` and goes to `needs_clarification` instead.
+
+## The one tuning change: prediction (written after the raw and untuned runs, before the tuned run)
+
+Inputs: `eval/results/raw.json` (top-1 10/20, top-5 12/20) and `eval/results/untuned.json`
+(top-1 17/20, top-5 19/20; outcomes auto_correct 5, auto_wrong 1, clarified_expected_in_top5 13,
+clarified_expected_missing 0, no_results 1). Nothing besides these two configs had been run
+against the real model when this section was written.
+
+**The change.** `exact` counts only when the normalised query equals the product's normalised
+code. A query that is merely a substring of name + code no longer earns `exact_bonus`.
+(Config field `exact_code_only=True`; everything else as in `untuned`.)
+
+**Why, independent of these 20 queries.**
+- If the query is a substring of name + code, every query token is too, so `kw` is already
+  1.0. The substring branch of `exact` therefore adds a second reward for the same evidence.
+- That branch is not discriminating. "bolt" is "exact" for every bolt, a brand name is "exact"
+  for every product carrying it, and a code is "exact" for every longer code it prefixes.
+- A whole-code match is the one case where the user has typed this product's identifier,
+  which is the evidence the bonus was meant to reward.
+
+**Metric it targets.** Mainly `outcomes`: decisions on code-like queries. It changes scores,
+so it can move rank too, and I predict top-1 and top-5 stay the same.
+
+**Which queries can move.** In `untuned.json` only three queries have any `exact` hit:
+`FST-HB-M12X50`, `CBL-PVC-25` and `TORQMAX`. Any `exact` hit has kw 1 and score >= 0.538, so it
+would have appeared in the top 5. No other query has one, so no other query can move.
+Predicted scores below are the untuned values minus `0.2 / 1.3 = 0.154` for each hit that loses
+`exact`, worked out by hand from the untuned run.
+
+| query | untuned | predicted tuned |
+|---|---|---|
+| `FST-HB-M12X50` | P-0001 0.774 vs P-0002 0.744 (both exact): needs_clarification | P-0002 drops to 0.590 (its code is `FST-HB-M12X50-HD`); lead 0.185 -> **selected P-0001, auto_correct** |
+| `CBL-PVC-25` | P-0011 0.650 vs P-0012 0.642 (both exact): needs_clarification | P-0012 drops to 0.489 (code `CBL-PVC-25-TE`), below P-0059 0.498; lead 0.152 -> **selected P-0011, auto_correct** |
+| `TORQMAX` | P-0042 0.812 vs P-0043 0.560 (both exact): **selected P-0042, auto_wrong** | P-0042 (name "TORQMAX", code `HT-TQW-BRAND`) drops to 0.658; P-0043 (code `TORQMAX`) keeps 0.560; lead 0.0987 against margin 0.10 -> needs_clarification, clarified_expected_in_top5. Top-1 stays P-0042 (wrong). |
+
+**Predicted totals.** top-1 17/20 and top-5 19/20 (unchanged). Outcomes: auto_correct 7,
+auto_wrong 0, clarified_expected_in_top5 12, clarified_expected_missing 0, no_results 1.
+
+**What could be wrong or get worse.**
+- **TORQMAX is a knife edge.** The predicted lead (0.0987) is only 0.0013 under the margin. Any
+  difference in the embedding (another machine, another torch build) could leave it
+  `auto_wrong`. If it does clarify, that is luck of the numbers, not a design that handles the
+  stub. The stub still ranks first because its name *is* the query (sem 0.512 against the
+  wrench's 0.055) and it still gets `both_bonus`.
+- **Verbatim product names lose the bonus.** A user who types a product's full name exactly
+  ("Hex Bolt M12 x 50mm") used to get +0.154 and now does not. With kw 1 the score is
+  `(0.5*sem + 0.5 + 0.1*both) / 1.3`, and the both-bonus needs sem > 0.30. So reaching the
+  floor 0.55 now needs sem > 0.30, where before it needed only sem >= 0.03 (and the margin
+  still applies on top). Some such queries will go from selected to needs_clarification.
+  None of the 20 queries is a verbatim name, so **this eval cannot show that cost**.
+- **Partial codes lose the bonus for every match equally.** For example, "CBL-PVC" no longer
+  gives `exact` to the whole CBL-PVC family. Order within the family does not change, but the
+  scores are lower. That pushes the family toward clarification, which seems right for a
+  partial code.
+- **Duplicate codes still tie.** P-0030 and P-0031 share the code `SW-2G-13A`, so a query for
+  that code still gives both `exact`. They tie, and the query is clarified, both before and after.
+
+**Considered on paper, not run.**
+- **Raise `margin` until TORQMAX clarifies.** Its lead is 0.252, so the margin would have to
+  be fitted to that one row. It would also clarify `18 watt led panel` (lead 0.145) and
+  `mcb 63 amp c curve` (0.134).
+- **Raise `both_threshold` above the stub's sem 0.512.** The stub would still lead by about
+  0.17 and still be selected.
+- **Lower `w_sem`.** Both TORQMAX hits have kw 1, so the stub wins for any `w_sem > 0`.
+- **"Clarify when more than one hit is exact".** This sends TORQMAX to clarification more
+  robustly. But it keeps every exact code that prefixes another code in clarification for
+  good, and moves nothing else. I preferred fixing what `exact` means.
+
+## The tuned run: what happened (written after its one run)
+
+`tuned` was run once. Every prediction above held:
+- The three predicted queries moved as predicted, to the third decimal: P-0002 0.590,
+  P-0012 0.489 (now 3rd behind P-0059 0.498), and P-0042 0.658 against P-0043 0.560.
+- No other query moved.
+- Totals: top-1 17/20 and top-5 19/20, both unchanged. Outcomes went from 5 / 1 / 13 / 0 / 1 to
+  7 / 0 / 12 / 0 / 1.
+
+**What got worse.** Nothing among the 20 queries. That is only partly reassuring:
+- The one cost I expected (verbatim product-name queries losing the bonus) is a kind of query
+  this eval does not contain.
+- The TORQMAX improvement is the knife edge predicted above: a lead of 0.0987 against a margin
+  of 0.10.
+
+**What did not improve.**
+- Top-1 is the same, with the same three failures.
+- The change is a decision improvement (one wrong auto-selection removed, two correct ones
+  added), not a ranking improvement.
+
+No other value or rule was tried against the real model. The full list of real-model runs:
+- **`raw`** (no model), three times. All three gave identical files.
+- **`untuned`**, three times:
+  - the first run;
+  - a re-run with `HF_HUB_OFFLINE=1` after adding the config field, which showed the field
+    changed nothing but its own key in the JSON;
+  - a determinism re-run.
+- **A one-off `rank` of `TORQMAX`, `FST-HB-M12X50` and `CBL-PVC-25` with the untuned config**,
+  to read unrounded scores for the prediction.
+- **`tuned`**, twice: its one run, and a determinism re-run after the defaults changed, which
+  gave a byte-identical file.
+- **The slow test suite** (`pytest -m slow`), several times, all after the single `tuned` run
+  and the defaults flip. It calls `decide` with the shipped (tuned) config on the 20 eval
+  queries and the three off-catalog queries, as a pass/fail check. It changed nothing.
+
+## Shipped config
+
+`SearchConfig()` defaults = **tuned**: `w_sem 0.5, w_kw 0.5, exact_bonus 0.2, both_bonus 0.1,
+both_threshold 0.3, floor 0.55, margin 0.10, min_sem 0.30, top_k 5, exact_code_only True`.
+`tests/test_search.py::test_shipped_defaults_are_the_tuned_config` pins this.
+
+Why tuned rather than untuned:
+- It has a reason that does not depend on these queries: the old substring branch of `exact`
+  double-counted `kw` and rewarded substring coincidences.
+- On the 20 it removed the only confident wrong answer and turned two clarifications on exact
+  codes into correct selections, with no query getting worse.
+
+Accepted costs:
+- A user who types a product's full name exactly gets less help from the score than before.
+- TORQMAX's clarification is fragile.
+
+`untuned` remains reproducible with `exact_code_only=False`.
+
+## Three queries the shipped agent handles in a known way
+
+**TORQMAX** (expected P-0043, the torque wrench whose *code* is `TORQMAX`).
+- **Why the stub wins.** P-0042 is a legacy brand listing: its *name* is "TORQMAX" and its
+  description says "No specification recorded".
+  - The query embeds close to a product whose name is the query (sem 0.512), and far from the
+    wrench's description (sem 0.055).
+  - Both products have kw 1.
+  - The stub's sem clears `both_threshold`, so it also gets `both_bonus`.
+  - Under the untuned rule both were `exact`, so the stub led by 0.252 and was auto-selected.
+- **Shipped behaviour.** Only P-0043 is `exact`, which closes the lead to 0.0987. That is just
+  under the 0.10 margin, so `decide` returns `needs_clarification` with P-0042 first and P-0043
+  second among the five choices. The agent asks instead of answering wrongly.
+- **Honest caveat.** This is by 0.0013 of margin, not by design. The stub still ranks first.
+  - With both products at kw 1, the lead is `(0.5 * (sem_stub - sem_wrench) - 0.1) / 1.3`.
+  - That reaches the 0.10 margin when the sem gap reaches 0.46. The observed gap is 0.457
+    (0.512 - 0.055).
+  - So a shift of about 0.003 in the gap, from another model build or a different description
+    for either product, would make it `auto_wrong` again. A robust fix would need to
+  recognise placeholder rows, which is a catalog-data rule, not a scoring one. It was not
+  attempted, because it would be a second change.
+
+**`FST-HB-M12X50` and `CBL-PVC-25`** (exact codes that are prefixes of other codes:
+`FST-HB-M12X50-HD`, `CBL-PVC-25-TE`).
+- **untuned:** both clarified (leads 0.031 and 0.008).
+- **Shipped:** both **selected**, the correct product (leads 0.185 and 0.152).
+
+**`dynabolt`** (expected P-0007, an anchor bolt).
+- "Dynabolt" is a trade name that appears nowhere in the catalog text, so kw is 0 for every
+  product.
+- The best sem is 0.247 (P-0017, a cable gland), below `min_sem` 0.30, so the shipped agent
+  reports **no results**.
+- The ranking is wrong anyway: P-0007 is not in the top 5. The change cannot affect a kw-0
+  query, and the slow test still lists `dynabolt` as the known collision with the off-catalog
+  queries.

@@ -1,0 +1,304 @@
+{
+  "config": "raw",
+  "failures": [
+    {
+      "expected": "P-0022",
+      "got": "P-0013",
+      "query": "armoured cable 6mm"
+    },
+    {
+      "expected": "P-0043",
+      "got": "P-0042",
+      "query": "TORQMAX"
+    },
+    {
+      "expected": "P-0055",
+      "got": null,
+      "query": "wd40"
+    },
+    {
+      "expected": "P-0026",
+      "got": null,
+      "query": "elcb"
+    },
+    {
+      "expected": "P-0049",
+      "got": "P-0016",
+      "query": "hard hat with vents"
+    },
+    {
+      "expected": "P-0055",
+      "got": "P-0061",
+      "query": "rust loosener can"
+    },
+    {
+      "expected": "P-0050",
+      "got": "P-0029",
+      "query": "disposable hand protection"
+    },
+    {
+      "expected": "P-0052",
+      "got": null,
+      "query": "fluorescent worker jacket"
+    },
+    {
+      "expected": "P-0029",
+      "got": "P-0002",
+      "query": "spike arrestor for switchboard"
+    },
+    {
+      "expected": "P-0007",
+      "got": null,
+      "query": "dynabolt"
+    }
+  ],
+  "outcomes": {},
+  "queries": [
+    {
+      "expected_id": "P-0001",
+      "query": "hex bolt m12 50",
+      "top1_id": "P-0001",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0001",
+        "P-0002",
+        "P-0003",
+        "P-0004",
+        "P-0009"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0001",
+      "query": "FST-HB-M12X50",
+      "top1_id": "P-0001",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0001",
+        "P-0002",
+        "P-0003",
+        "P-0009",
+        "P-0004"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0032",
+      "query": "18 watt led panel",
+      "top1_id": "P-0032",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0032",
+        "P-0033",
+        "P-0014",
+        "P-0044",
+        "P-0045"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0002",
+      "query": "heavy duty galvanised hex bolt m12",
+      "top1_id": "P-0002",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0002",
+        "P-0001",
+        "P-0009",
+        "P-0003",
+        "P-0004"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0011",
+      "query": "CBL-PVC-25",
+      "top1_id": "P-0011",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0011",
+        "P-0012",
+        "P-0020",
+        "P-0010",
+        "P-0014"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0024",
+      "query": "mcb 63 amp c curve",
+      "top1_id": "P-0024",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0024",
+        "P-0023",
+        "P-0025",
+        "P-0028",
+        "0090012"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0022",
+      "query": "armoured cable 6mm",
+      "top1_id": "P-0013",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0013",
+        "P-0022",
+        "P-0010",
+        "P-0011",
+        "P-0012"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0018",
+      "query": "brass cable gland pg16",
+      "top1_id": "P-0018",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0018",
+        "P-0017",
+        "P-0010",
+        "P-0011",
+        "P-0012"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0043",
+      "query": "TORQMAX",
+      "top1_id": "P-0042",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0042",
+        "P-0043"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0055",
+      "query": "wd40",
+      "top1_id": null,
+      "top1_pass": false,
+      "top5_ids": [],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0026",
+      "query": "elcb",
+      "top1_id": null,
+      "top1_pass": false,
+      "top5_ids": [],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0049",
+      "query": "hard hat with vents",
+      "top1_id": "P-0016",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0016",
+        "P-0020",
+        "P-0028",
+        "P-0034",
+        "P-0041"
+      ],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0055",
+      "query": "rust loosener can",
+      "top1_id": "P-0061",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0061"
+      ],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0050",
+      "query": "disposable hand protection",
+      "top1_id": "P-0029",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0029"
+      ],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0052",
+      "query": "fluorescent worker jacket",
+      "top1_id": null,
+      "top1_pass": false,
+      "top5_ids": [],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0029",
+      "query": "spike arrestor for switchboard",
+      "top1_id": "P-0002",
+      "top1_pass": false,
+      "top5_ids": [
+        "P-0002",
+        "P-0007",
+        "P-0009",
+        "P-0012",
+        "P-0014"
+      ],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0007",
+      "query": "dynabolt",
+      "top1_id": null,
+      "top1_pass": false,
+      "top5_ids": [],
+      "top5_pass": false
+    },
+    {
+      "expected_id": "P-0041",
+      "query": "tape measure 5m",
+      "top1_id": "P-0041",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0041",
+        "P-0052",
+        "P-0057"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0028",
+      "query": "8 way distribution board",
+      "top1_id": "P-0028",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0028",
+        "P-0004",
+        "P-0029",
+        "P-0038"
+      ],
+      "top5_pass": true
+    },
+    {
+      "expected_id": "P-0053",
+      "query": "steel toe boots size 7",
+      "top1_id": "P-0053",
+      "top1_pass": true,
+      "top5_ids": [
+        "P-0053",
+        "P-0013",
+        "P-0022",
+        "P-0027",
+        "P-0036"
+      ],
+      "top5_pass": true
+    }
+  ],
+  "search_config": "CatalogService.search(query), default arguments",
+  "top1": 10,
+  "top5": 12,
+  "total": 20
+}
