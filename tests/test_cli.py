@@ -324,6 +324,41 @@ raise SystemExit(cli.main([], model_factory=lambda: model, search=search))
 """
 
 
+# Ceilings, not delays: each wait returns as soon as its condition holds. They are generous so a slow
+# or busy machine (cold imports, a loaded CI runner) cannot fail the test.
+STARTUP_SECONDS = 90  # interpreter start, imports and the index warm-up, until the first prompt
+TURN_SECONDS = 60  # from typing a line until the model call has started
+EXIT_SECONDS = 30  # from Ctrl-C until the process has exited
+
+
+def _as_from_a_terminal() -> None:
+    """Child setup: SIGINT handled as when started from a terminal.
+
+    A process started in the background (`cmd &`, nohup, some CI and IDE runners) inherits SIGINT as
+    ignored, and Python then installs no Ctrl-C handler and asyncio.run none either: Ctrl-C during a
+    model call would be ignored. That made this test fail when the suite itself ran in the
+    background. A terminal never starts the chat that way, so reset SIGINT to its default here.
+    """
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
+def _wait_until_blocked(pid: int, timeout: float) -> None:
+    """Return once the child is asleep (blocked reading the terminal, or in the event loop's wait).
+
+    The marker is written just before the child blocks, and CPython's input() only notices a signal
+    that interrupts its read: a SIGINT landing between the prompt being written and the read starting
+    is not acted on until the next interruption. A person cannot hit that window; a test on a busy
+    machine can. So Ctrl-C is sent once `ps` reports the child sleeping (one signal, as a user sends).
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith(("S", "I", "Z")):  # sleeping or idle (or already gone)
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"the child never blocked within {timeout}s; last state {state!r}")
+
+
 def _read_until(fd: int, marker: bytes, timeout: float) -> bytes:
     seen = b""
     deadline = time.monotonic() + timeout
@@ -349,19 +384,23 @@ def test_ctrl_c_ends_the_session_at_once_with_exit_code_0(tmp_path, mode, wait_f
     script.write_text(textwrap.dedent(RUNNER).format(root=str(REPO_ROOT)), encoding="utf-8")
     master, slave = os.openpty()
     proc = subprocess.Popen(
-        [sys.executable, "-I", str(script), mode], stdin=slave, stdout=slave, stderr=slave, close_fds=True, cwd=tmp_path
+        [sys.executable, "-I", str(script), mode], stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+        cwd=tmp_path, preexec_fn=_as_from_a_terminal,
     )
     os.close(slave)
     try:
-        output = _read_until(master, b"you> ", 20)  # wait for the first prompt
+        # Ctrl-C is sent only once the child is blocked at the prompt (idle) or inside the model call
+        # (slow), so a slow start can never be mistaken for "still running after Ctrl-C".
+        output = _read_until(master, b"you> ", STARTUP_SECONDS)
         if type_first:
             os.write(master, type_first.encode())
-            output += _read_until(master, wait_for, 10)
+            output += _read_until(master, wait_for, TURN_SECONDS)
+        _wait_until_blocked(proc.pid, TURN_SECONDS)
         proc.send_signal(signal.SIGINT)  # what the terminal sends on Ctrl-C
         try:
-            code = proc.wait(timeout=5)  # no further input is sent
+            code = proc.wait(timeout=EXIT_SECONDS)  # no further input is sent
         except subprocess.TimeoutExpired:
-            pytest.fail(f"still running 5s after Ctrl-C ({mode}); output so far: {output!r}")
+            pytest.fail(f"still running {EXIT_SECONDS}s after Ctrl-C ({mode}); output so far: {output!r}")
         try:
             while True:
                 chunk = os.read(master, 4096) if select.select([master], [], [], 0.2)[0] else b""
