@@ -385,6 +385,32 @@ async def test_an_off_topic_turn_calls_no_tool_and_leaves_the_state_alone(catalo
     assert "Scope" in system_text(model.seen[-1])
 
 
+async def test_show_everything_is_one_search_and_changes_no_state(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "mcb", "quantity": 2}, "s1"),
+              ("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1")),
+        AIMessage("Added 5 x Hex Bolt M12 x 50mm. Which mcb did you mean?"),
+        calls(("search_products", {"query": "everything you sell"}, "s2")),
+        AIMessage("I find products by name, code or description; the categories are Fasteners, Power Tools and more."),
+    ])
+    search = QuerySearch({"mcb": ambiguous("P-0023", "P-0025")})  # any other query: no_results
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=search)
+    config = {"configurable": {"thread_id": "everything"}}
+    await agent.ainvoke({"messages": [HumanMessage("add 5 of P-0001 and 2 mcb")]}, config)
+    before = (await agent.aget_state(config)).values
+
+    result = await agent.ainvoke({"messages": [HumanMessage("show me everything you sell")]}, config)
+
+    new_messages = result["messages"][len(before["messages"]):]
+    made = [call["name"] for m in new_messages if isinstance(m, AIMessage) for call in m.tool_calls]
+    assert made == ["search_products"]  # searched once, nothing else
+    (searched,) = tool_messages(new_messages)
+    assert json.loads(searched.content)["status"] == "no_results"
+    assert not new_messages[-1].tool_calls and new_messages[-1].content.endswith(".")
+    assert result["shortlist"] == before["shortlist"] and result["pending"] == before["pending"]
+    assert result["shortlist"] and result["pending"]  # there was state to keep
+
+
 async def test_single_item_add_end_to_end(catalog):
     model = ScriptedChatModel([
         calls(("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1")),
@@ -540,8 +566,17 @@ def test_system_prompt_keeps_the_add_rules():
     assert ("Ask how many only when the user asked to add a specific, already chosen product without a "
             "valid quantity.") in prompt
     # replies end with the request: no offers, no "anything else?"
-    assert ("End the reply when the request is done: do not offer further help or ask what else the user "
-            "wants.") in prompt
+    assert "End the reply when the request is done: do not offer further help" in prompt
+    # the live UI reply ended "What would you like to search for?": questions only from the tools or "how many"
+    assert ('ask a question only when a tool\'s "question" field or the "how many" rule calls for one.') in prompt
+    # a request to see everything is searched once, and its no_results reply makes no promise and asks nothing
+    assert ('A request to list, show or browse everything you sell (or "what do you sell?") is a product '
+            "request: search it once with the user's words.") in prompt
+    assert ('On "no_results", say in one or two sentences that you find products by name, code or description, '
+            "offer the suggested categories and end the reply; never promise to list everything.") in prompt
+    # no promises beyond the tool results (the live reply promised stock levels from a search)
+    assert ("Describe only what tool results show: stock, for example, comes from get_product_details, not "
+            "from a search.") in prompt
     # get_shortlist on request or for a removal, not after every add (one request per turn saved)
     assert ("Call get_shortlist only when the user asks to see the shortlist or a total, or as the first step "
             "of a removal; not after an add.") in prompt
@@ -563,7 +598,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 600  # a ceiling with headroom
+    assert len(SYSTEM_PROMPT.split()) <= 700  # a ceiling with headroom
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
