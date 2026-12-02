@@ -37,9 +37,21 @@ Quantity = Annotated[
 
 _UNKNOWN_ID = "unknown_id: no product has that id; use search_products to find it."
 _BAD_QUANTITY = "invalid_quantity: quantity must be a whole number from 1 to 10,000."
+_CLARIFY_NOTE = (
+    'Before replying, add any other items from this request whose search returned "selected" in one '
+    "add_to_shortlist call. Then show this question and these choices; this item is added after the user picks."
+)
 _QUANTITY_NOT_REMEMBERED = (
     "The quantity given was not valid (it must be a whole number from 1 to 10,000) and was not kept."
 )
+
+
+def _selected_note(product_id: str, quantity: Any) -> str:
+    """What to do with a selected product when the user gave a quantity (any value, 0 included)."""
+    shown = json.dumps(quantity, default=str)
+    shown = shown if len(shown) <= 12 else "as the user gave it"
+    return (f"If the user asked to add this, include {product_id} with quantity {shown} in the one "
+            "add_to_shortlist call you make before replying, even if another item still needs a choice.")
 
 
 def valid_quantity(value: Any) -> bool:
@@ -195,8 +207,9 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         selected product), "needs_clarification" (up to 5 "choices" to show the user; after they
         pick one, call get_product_details for the picked id, then add_to_shortlist with the
         remembered quantity if one is pending) or "no_results" (with every category name in
-        "suggestions"). Scores and "confidence" are 0..1. A category the catalog does not have is
-        ignored: all categories are searched and "category_note" says so.
+        "suggestions"). When a quantity was given, a "note" says what to add before replying.
+        Scores and "confidence" are 0..1. A category the catalog does not have is ignored: all
+        categories are searched and "category_note" says so.
         """
         category = (category or "").strip() or None
         category_note = None
@@ -219,6 +232,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
             update["selected_product"] = row
             update["pending"] = {query: None}  # always: deleting an absent key is a no-op
             payload = {"status": "selected", "confidence": _score(hits[0].score), "product": {**row, "score": _score(hits[0].score)}}
+            if quantity is not None:
+                payload["note"] = _selected_note(row["id"], quantity)
         else:
             payload = {
                 "status": "needs_clarification",
@@ -228,6 +243,7 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
             }
             if valid_quantity(quantity):
                 update["pending"] = {query: {"quantity": quantity, "choices": [hit.id for hit in hits]}}
+                payload["note"] = _CLARIFY_NOTE
             elif quantity is not None:
                 payload["quantity_note"] = _QUANTITY_NOT_REMEMBERED
         if category_note:

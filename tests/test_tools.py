@@ -106,6 +106,7 @@ async def test_search_selected_updates_state(catalog):
         "status": "selected",
         "confidence": 0.91,
         "product": {**compact_row(catalog.get("P-0001")), "score": 0.91},
+        "note": selected_note("P-0001", "5"),
     }
     assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
     assert command.update["pending"] == {"hex bolt m12": None}
@@ -130,6 +131,44 @@ async def test_search_clarification_returns_five_choices_and_sets_pending(catalo
         "bolt": {"quantity": 3, "choices": ["P-0001", "P-0002", "P-0003", "P-0004", "P-0005"]}
     }
     assert "selected_product" not in command.update
+    assert payload["note"] == CLARIFY_NOTE  # resolved items of the same request are added before replying
+
+
+CLARIFY_NOTE = ('Before replying, add any other items from this request whose search returned "selected" in one '
+                "add_to_shortlist call. Then show this question and these choices; this item is added after the "
+                "user picks.")
+
+
+def selected_note(product_id: str, quantity: str) -> str:
+    return (f"If the user asked to add this, include {product_id} with quantity {quantity} in the one "
+            "add_to_shortlist call you make before replying, even if another item still needs a choice.")
+
+
+@pytest.mark.parametrize(("quantity", "shown"), [(5, "5"), (0, "0"), (2.5, "2.5"), ("5", '"5"'),
+                                                 ("5" * 3000, "as the user gave it")])
+async def test_selected_with_a_quantity_says_to_add_it_before_replying(catalog, quantity, shown):
+    stub = StubSearch("selected", [("P-0053", 0.9)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"],
+                                        {"query": "steel toe boots size 7", "quantity": quantity}))
+
+    assert payload["status"] == "selected"
+    assert payload["note"] == selected_note("P-0053", shown)
+    assert "5" * 50 not in json.dumps(payload)
+
+
+async def test_plain_searches_and_no_results_carry_no_note(catalog):
+    for status, args in (("selected", {"query": "bolt"}), ("needs_clarification", {"query": "bolt"}),
+                         ("no_results", {"query": "bolt"}), ("no_results", {"query": "bolt", "quantity": 5})):
+        stub = StubSearch(status, [] if status == "no_results" else [("P-0001", 0.6), ("P-0002", 0.55)])
+        payload = message_payload(await run(tools(catalog, stub)["search_products"], args))
+        assert "note" not in payload, (status, args)
+
+
+async def test_clarification_with_an_invalid_quantity_has_only_the_quantity_note(catalog):
+    stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0002", 0.45)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"], {"query": "bolt", "quantity": 0}))
+
+    assert "not kept" in payload["quantity_note"] and "note" not in payload
 
 
 async def test_search_without_quantity_leaves_pending_untouched(catalog):
@@ -273,17 +312,20 @@ async def test_search_scores_and_confidence_are_rounded(catalog):
     assert [choice["score"] for choice in payload["choices"]] == [0.88, 0.12]
 
 
-async def test_clarification_worst_case_fits_with_all_five_choices(catalog):
+@pytest.mark.parametrize("category", ["Electrical", "c" * 5000], ids=["known-category", "every-note"])
+async def test_clarification_worst_case_fits_with_all_five_choices(catalog, category):
     longest = sorted(catalog.all(), key=lambda row: len(json.dumps(choice_row(row))), reverse=True)[:5]
     stub = StubSearch("needs_clarification", [(row["id"], 0.123456789) for row in longest])
     command = await run(
         tools(catalog, stub)["search_products"],
-        {"query": "x" * 300, "quantity": 10_000, "category": "Electrical"},
+        {"query": "x" * 300, "quantity": 10_000, "category": category},
     )
 
     payload = message_payload(command)
     assert len(payload["choices"]) == 5
     assert "truncated" not in payload
+    assert payload["note"] == CLARIFY_NOTE
+    assert ("category_note" in payload) == (category != "Electrical")
     assert all(choice["score"] == 0.12 for choice in payload["choices"])
     assert all(choice["currency"] == "MYR" for choice in payload["choices"])
 
