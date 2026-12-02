@@ -14,7 +14,6 @@ from collections.abc import Coroutine
 from typing import Any
 
 import streamlit as st
-from langchain.messages import ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent_app.agent import build_agent
@@ -22,7 +21,7 @@ from agent_app.cli import run_turn, thread_messages
 from agent_app.config import ConfigError, make_model
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog
-from agent_app.ui_helpers import choice_label, choices_from_tool_message, shortlist_rows, shortlist_totals_text
+from agent_app.ui_helpers import choice_label, clarification_groups, shortlist_rows, shortlist_totals_text
 
 
 class AgentLoop:
@@ -68,7 +67,7 @@ def shared_agent() -> Any:
 def new_session() -> None:
     st.session_state.thread_id = uuid.uuid4().hex
     st.session_state.history = []  # [{"role": "user" | "assistant", "content": str}]
-    st.session_state.choices = []  # the latest turn's clarification choices
+    st.session_state.choice_groups = []  # the latest turn's clarifications: [{"heading", "choices"}]
 
 
 def queue_message(text: str) -> None:
@@ -85,8 +84,7 @@ def take_turn(agent: Any, loop: AgentLoop, text: str) -> None:
     before = len(loop.run(thread_messages(agent, state.thread_id)))
     reply = loop.run(run_turn(agent, state.thread_id, text))
     turn = loop.run(thread_messages(agent, state.thread_id))[before:]
-    results = [message for message in turn if isinstance(message, ToolMessage)]
-    state.choices = choices_from_tool_message(results[-1].content) if results else []
+    state.choice_groups = clarification_groups(turn)
     state.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
 
 
@@ -115,7 +113,7 @@ def main() -> None:
 
     text = st.chat_input("Ask about a product") or state.pop("queued", None)
     if text:
-        state.choices = []  # the previous turn's choices are not clickable once a message is sent
+        state.choice_groups = []  # the previous turn's choices are not clickable once a message is sent
 
     with st.sidebar:
         shortlist_panel(agent, loop)
@@ -124,9 +122,11 @@ def main() -> None:
         with st.chat_message(message["role"]):
             show(message["content"])
             if index == len(state.history) - 1:
-                for choice in state.choices:
-                    st.button(choice_label(choice), key=f"choice-{index}-{choice['id']}",
-                              on_click=queue_message, args=(f"I choose {choice['id']}",))
+                for group_index, group in enumerate(state.choice_groups):
+                    show(group["heading"])
+                    for choice in group["choices"]:
+                        st.button(choice_label(choice), key=f"choice-{index}-{group_index}-{choice['id']}",
+                                  on_click=queue_message, args=(f"I choose {choice['id']}",))
 
     if text:
         with st.chat_message("user"):

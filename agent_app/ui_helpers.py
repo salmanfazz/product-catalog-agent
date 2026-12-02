@@ -1,6 +1,7 @@
 """Pure helpers for the Streamlit UI (`app.py`): no Streamlit import, no I/O.
 
-`choices_from_tool_message` reads the clarification choices out of a `search_products` result;
+`choices_from_tool_message` reads the clarification choices out of a `search_products` result and
+`clarification_groups` collects them for every clarification in a turn;
 `shortlist_rows` and `shortlist_totals_text` format the agent's shortlist state for the side panel.
 The totals come from `shortlist_totals`, the same function `get_shortlist` uses.
 """
@@ -29,6 +30,34 @@ def choices_from_tool_message(content: str) -> list[dict]:
     if not isinstance(choices, list):
         return []
     return [choice for choice in choices if isinstance(choice, dict) and isinstance(choice.get("id"), str)]
+
+
+def clarification_groups(messages: list[Any]) -> list[dict]:
+    """Every clarification among one turn's messages, in order: [{"heading", "choices"}].
+
+    The heading names the query of the `search_products` call the result answers (matched by
+    tool call id); without a match it is the tool's own question.
+    """
+    queries = {}
+    for message in messages:
+        for call in getattr(message, "tool_calls", None) or []:
+            args = call.get("args")
+            if isinstance(args, dict) and isinstance(args.get("query"), str):
+                queries[call.get("id")] = args["query"]
+    groups = []
+    for message in messages:
+        if getattr(message, "type", None) != "tool":
+            continue
+        choices = choices_from_tool_message(message.content)
+        if not choices:
+            continue
+        query = queries.get(getattr(message, "tool_call_id", None))
+        if query:
+            heading = f'Choices for "{query}"'
+        else:  # the content is a JSON object here: it had choices
+            heading = json.loads(message.content).get("question") or "Which one did you mean?"
+        groups.append({"heading": heading, "choices": choices})
+    return groups
 
 
 def choice_label(choice: dict) -> str:

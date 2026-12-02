@@ -4,9 +4,16 @@ from __future__ import annotations
 import json
 
 import pytest
+from langchain.messages import AIMessage, HumanMessage, ToolMessage
 
 from agent_app.state import shortlist_totals
-from agent_app.ui_helpers import choice_label, choices_from_tool_message, shortlist_rows, shortlist_totals_text
+from agent_app.ui_helpers import (
+    choice_label,
+    choices_from_tool_message,
+    clarification_groups,
+    shortlist_rows,
+    shortlist_totals_text,
+)
 
 CHOICES = [
     {"id": "P-0004", "code": "FST-HB-M8", "name": "Hex Bolt M8", "price": 0.95, "uom": "PCS", "score": 0.61},
@@ -58,6 +65,42 @@ def test_choices_without_an_id_are_dropped():
     content = json.dumps({"status": "needs_clarification", "choices": [{"name": "no id"}, CHOICES[0]]})
 
     assert choices_from_tool_message(content) == [CHOICES[0]]
+
+
+def clarification(question="Which one did you mean?", choices=CHOICES):
+    return json.dumps({"status": "needs_clarification", "question": question, "choices": choices})
+
+
+def test_clarification_groups_one_per_clarification_headed_by_its_query():
+    turn = [
+        HumanMessage("add 3 hex bolt m12 and 2 hex bolt m8 and a wrench"),
+        AIMessage("", tool_calls=[{"name": "search_products", "args": {"query": "hex bolt m12", "quantity": 3}, "id": "s1"},
+                                  {"name": "search_products", "args": {"query": "hex bolt m8"}, "id": "s2"},
+                                  {"name": "search_products", "args": {"query": "wrench"}, "id": "s3"}]),
+        ToolMessage(json.dumps({"status": "selected", "product": {"id": "P-0001"}}), tool_call_id="s1"),
+        ToolMessage(clarification(), tool_call_id="s2"),
+        ToolMessage(clarification(choices=CHOICES[::-1]), tool_call_id="s3"),
+        AIMessage("", tool_calls=[{"name": "add_to_shortlist", "args": {"items": []}, "id": "a1"}]),
+        ToolMessage(json.dumps({"items": [], "message": "Added 1 of 1 items."}), tool_call_id="a1"),
+        AIMessage("Added one; two need a choice."),
+    ]
+
+    assert clarification_groups(turn) == [
+        {"heading": 'Choices for "hex bolt m8"', "choices": CHOICES},
+        {"heading": 'Choices for "wrench"', "choices": CHOICES[::-1]},
+    ]
+
+
+def test_clarification_group_without_a_matching_call_is_headed_by_the_question():
+    turn = [ToolMessage(clarification(question="Which bolt?"), tool_call_id="unknown"),
+            ToolMessage(clarification(question=None), tool_call_id="also-unknown")]
+
+    assert [group["heading"] for group in clarification_groups(turn)] == ["Which bolt?", "Which one did you mean?"]
+
+
+def test_no_clarification_groups_in_a_turn_without_one():
+    assert clarification_groups([HumanMessage("hi"), AIMessage("Hello.")]) == []
+    assert clarification_groups([]) == []
 
 
 def test_choice_label_shows_id_name_and_price():

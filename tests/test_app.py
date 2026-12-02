@@ -15,11 +15,13 @@ import httpx
 import openai
 import pytest
 from langchain.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from streamlit.testing.v1 import AppTest
 
 import app
 from agent_app import config, ui_helpers
-from agent_app.cli import _error_line
+from agent_app.agent import build_agent
+from agent_app.cli import run_turn
 from agent_app.search import Decision, Hit
 from agent_app.services import Catalog
 from tests.scripted_model import ScriptedChatModel
@@ -231,6 +233,73 @@ def test_choices_are_replaced_by_the_next_turn(scripted):
     assert len(at.main.button) == 0
 
 
+def calls(*specs: tuple[str, dict, str]) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": n, "args": a, "id": i} for n, a, i in specs])
+
+
+def ambiguous(*product_ids: str) -> Decision:
+    return Decision("needs_clarification", [Hit(pid, 0.5, 0.0, 0.0, False) for pid in product_ids])
+
+
+def button_ids(at: AppTest) -> list[str]:
+    return [button.label.split(":")[0] for button in at.main.button]
+
+
+def test_batch_turn_shows_buttons_for_the_unresolved_item_after_the_add(scripted):
+    scripted(
+        [
+            calls(("search_products", {"query": "hex bolt m12 50", "quantity": 3}, "s1"),
+                  ("search_products", {"query": "hex bolt m10", "quantity": 2}, "s2")),
+            tool_call("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 3}]}, "a1"),
+            AIMessage("Added 3 x P-0001. Which hex bolt m10 did you mean?"),
+        ],
+        {"hex bolt m12 50": Decision("selected", [Hit("P-0001", 0.9, 0.0, 0.0, False)]),
+         "hex bolt m10": ambiguous("P-0003", "P-0004")},
+    )
+    at = start()
+
+    send(at, "add 3 hex bolt m12 50 and 2 hex bolt m10")
+
+    assert button_ids(at) == ["P-0003", "P-0004"]
+    assert "hex bolt m10" in at.chat_message[-1].markdown[1].value
+    rows, text = shortlist_panel(at)
+    assert [(row["id"], row["quantity"]) for row in rows] == [("P-0001", 3)]
+    assert text == ["Total: 5.55 MYR"]
+
+
+def test_two_clarifications_in_one_turn_get_one_group_each(scripted):
+    model = scripted(
+        [
+            calls(("search_products", {"query": "hex bolt m12"}, "s1"),
+                  ("search_products", {"query": "hex bolt m10"}, "s2")),
+            AIMessage("Both need a choice."),
+            AIMessage("Noted."),
+        ],
+        {"hex bolt m12": ambiguous("P-0001", "P-0002"), "hex bolt m10": ambiguous("P-0003", "P-0001")},
+    )
+    at = start()
+
+    send(at, "hex bolt m12 and hex bolt m10")
+
+    assert button_ids(at) == ["P-0001", "P-0002", "P-0003", "P-0001"]  # P-0001 twice, distinct keys
+    headings = [element.value for element in at.chat_message[-1].markdown[1:]]
+    assert len(headings) == 2 and "hex bolt m12" in headings[0] and "hex bolt m10" in headings[1]
+
+    at.main.button[3].click().run()  # P-0001 in the second group
+    assert not at.exception
+
+    assert isinstance(model.seen[-1][-1], HumanMessage) and model.seen[-1][-1].content == "I choose P-0001"
+    assert chat(at)[-1] == ("assistant", "Noted.")
+    assert len(at.main.button) == 0
+
+
+def expected_reply_for(error: Exception) -> str:
+    """What `run_turn` itself returns when the model raises `error` (the line the UI must show)."""
+    agent = build_agent(ScriptedChatModel([error]), checkpointer=InMemorySaver(),
+                        catalog=Catalog(), search=StubSearch({}))
+    return asyncio.run(run_turn(agent, "expected", "hi"))
+
+
 def test_model_error_shows_one_friendly_line_and_the_next_message_works(scripted, monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", PLACEHOLDER_KEY)
     error = openai.RateLimitError(f"limited {PLACEHOLDER_KEY}", body=None,
@@ -240,8 +309,8 @@ def test_model_error_shows_one_friendly_line_and_the_next_message_works(scripted
 
     send(at, "hi")
     friendly = chat(at)[-1]
-    assert friendly == ("assistant", _error_line(error))
-    assert "\n" not in friendly[1]
+    assert friendly == ("assistant", expected_reply_for(error))
+    assert "rate limit" in friendly[1].lower() and "\n" not in friendly[1]
 
     send(at, "hi again")
     assert chat(at)[-1] == ("assistant", "Back again.")
