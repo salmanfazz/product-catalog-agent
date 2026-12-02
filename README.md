@@ -74,7 +74,7 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | module | what it holds |
 |---|---|
 | `agent_app/state.py` | `CatalogAgentState` and its reducers (shortlist merge with a replace signal, `pending`, last-write-wins `selected_product`) |
-| `agent_app/tools.py` | the four tools: `search_products`, `get_product_details`, `add_to_shortlist`, `get_shortlist` |
+| `agent_app/tools.py` | the four tools: `search_products` (a request for a whole category returns every product of it, unranked), `get_product_details` (asks how many after a pick with no quantity), `add_to_shortlist`, `get_shortlist` |
 | `agent_app/agent.py` | the system prompt and the `create_agent` wiring |
 | `agent_app/services.py` | `Catalog`, a copying and correctly filtering wrapper over `CatalogService`, and `fit`, the 2,000-character cap on tool results |
 | `agent_app/search.py` | hybrid scoring and the select / clarify / no-results decision |

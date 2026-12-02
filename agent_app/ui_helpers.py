@@ -31,14 +31,15 @@ def reply_markdown(text: str) -> str:
 
 
 def choices_from_tool_message(content: str) -> list[dict]:
-    """The choices of a "needs_clarification" result; `[]` for anything else, never an exception."""
+    """The choices of a "needs_clarification" or "category_listing" result; `[]` for anything else,
+    never an exception."""
     if not isinstance(content, str):
         return []
     try:
         payload = json.loads(content)
     except ValueError:
         return []
-    if not isinstance(payload, dict) or payload.get("status") != "needs_clarification":
+    if not isinstance(payload, dict) or payload.get("status") not in ("needs_clarification", "category_listing"):
         return []
     choices = payload.get("choices")
     if not isinstance(choices, list):

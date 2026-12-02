@@ -20,7 +20,7 @@ from langgraph.types import Command
 from agent_app.search import Decision, Hit, HybridSearch, SearchConfig
 from agent_app.services import MAX_TOOL_CHARS, Catalog, choice_row, compact_row
 from agent_app.state import CatalogAgentState, Replace, add_shortlist_items, merge_pending
-from agent_app.tools import build_tools
+from agent_app.tools import HOW_MANY, build_tools
 from tests.conftest import FakeEmbedder
 from tests.scripted_model import ScriptedChatModel
 
@@ -886,3 +886,160 @@ async def test_parallel_details_calls_in_one_turn(catalog):
     assert result["selected_product"] == compact_row(catalog.get("P-0001"))
     notes = [json.loads(m.content).get("note") for m in result["messages"] if isinstance(m, ToolMessage)]
     assert len(notes) == 2 and all(notes)
+
+
+# ---------------------------------------------------------------- category listing
+
+REAL_CATEGORIES = sorted(Catalog().categories())
+
+
+def category_ids(catalog: Catalog, *names: str) -> list[str]:
+    return [row["id"] for name in names for row in catalog.in_category(name)]
+
+
+def assert_whole_listing(command: Command, catalog: Catalog, *names: str) -> dict:
+    payload = message_payload(command)
+    assert payload["status"] == "category_listing"
+    assert payload["categories"] == list(names)
+    assert [choice["id"] for choice in payload["choices"]] == category_ids(catalog, *names)  # all, and only those
+    assert payload["count"] == len(payload["choices"])
+    assert "truncated" not in payload and "omitted_items" not in payload and "category_note" not in payload
+    assert "Show every one" in payload["note"] and "add none and leave none out" in payload["note"]
+    assert set(command.update) == {"messages"}  # browsing selects nothing and leaves pending alone
+    return payload
+
+
+@pytest.mark.parametrize("name", REAL_CATEGORIES)
+async def test_a_category_request_lists_every_product_of_that_category_and_no_other(catalog, name):
+    # the live replies showed five ranked products, some from other categories: a category is now listed, not ranked
+    for args in (
+        {"query": name, "category": name},
+        {"query": name},
+        {"query": f"show me the {name.lower()}"},
+        {"query": f"what {name.upper()} do you have?"},
+        {"query": "show me everything", "category": f" {name.lower()} "},
+        {"query": "", "category": name},
+        {"query": name, "category": "no such category"},
+    ):
+        stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0041", 0.4)])
+        payload = assert_whole_listing(await run(tools(catalog, stub)["search_products"], args), catalog, name)
+        assert stub.calls == [], args  # not ranked at all
+        for choice in payload["choices"]:
+            assert choice == choice_row(catalog.get(choice["id"]))
+            assert catalog.get(choice["id"])["category"] == name
+
+
+async def test_and_is_read_as_the_ampersand_of_a_category_name(catalog):
+    stub = StubSearch("no_results")
+    command = await run(tools(catalog, stub)["search_products"], {"query": "everything in cables and wiring"})
+
+    assert_whole_listing(command, catalog, "Cables & Wiring")
+    assert len(message_payload(command)["choices"]) == 13
+
+
+@pytest.mark.parametrize(("query", "names"), [
+    ("cables", ["Cables & Wiring"]),
+    ("safety", ["Safety Equipment"]),
+    ("electrical", ["Electrical"]),  # not Electricals: whole words only
+    ("electricals", ["Electricals"]),
+    ("show me all the tools", ["Hand Tools", "Power Tools"]),
+])
+async def test_a_word_of_a_category_name_lists_each_category_it_names(catalog, query, names):
+    stub = StubSearch("no_results")
+    payload = assert_whole_listing(await run(tools(catalog, stub)["search_products"], {"query": query}), catalog, *names)
+
+    assert stub.calls == []
+    if len(names) > 1:  # each row says which category it is in
+        assert [choice["category"] for choice in payload["choices"]] == [
+            catalog.get(choice["id"])["category"] for choice in payload["choices"]]
+    else:
+        assert all("category" not in choice for choice in payload["choices"])
+
+
+@pytest.mark.parametrize("args", [
+    {"query": "hex bolt"},
+    {"query": "cable"},  # a product word, not the category word "cables"
+    {"query": "pvc cables"},  # names a kind of product inside the category
+    {"query": "drill", "category": "Power Tools"},
+    {"query": "fasteners", "quantity": 5},  # adding: the user picks one and the quantity is remembered
+    {"query": "fasteners", "quantity": 0},
+    {"query": "show me everything"},
+    {"query": "!!!"},
+], ids=lambda args: json.dumps(args))
+async def test_other_requests_are_still_ranked(catalog, args):
+    stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0041", 0.4)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"], args))
+
+    assert payload["status"] == "needs_clarification" and len(stub.calls) == 1
+    assert stub.calls[0][:2] == (args["query"], args.get("category"))
+
+
+# ---------------------------------------------------------------- get_product_details: "how many?"
+
+
+def offered(*product_ids: str, status: str = "needs_clarification") -> ToolMessage:
+    choices = [{"id": product_id, "name": "x"} for product_id in product_ids]
+    return ToolMessage(content=json.dumps({"status": status, "choices": choices}), tool_call_id="s-1")
+
+
+def details_after(product_id: str, messages: list, shortlist: list | None = None, pending: dict | None = None) -> dict:
+    return {"product_id": product_id,
+            "state": {"shortlist": shortlist or [], "pending": pending or {}, "messages": messages}}
+
+
+@pytest.mark.parametrize("status", ["needs_clarification", "category_listing"])
+@pytest.mark.parametrize("said", ["I choose P-0025", 'I choose P-0025 for "mcb"', "the second one", "what is P-0025"])
+async def test_details_of_a_product_from_the_choices_shown_ask_how_many(catalog, status, said):
+    # the user picked one of the choices and no quantity was given: the reply ends by asking for it
+    messages = [HumanMessage("mcb"), offered("P-0023", "P-0025", status=status), AIMessage("Which one?"), HumanMessage(said)]
+    command = await run(tools(catalog)["get_product_details"], details_after("P-0025", messages))
+
+    payload = message_payload(command)
+    assert payload["question"] == HOW_MANY == "How many would you like to add to your shortlist?"
+    assert payload["note"].startswith("No quantity is pending for this product.")
+    assert "end the reply with the question below" in payload["note"]
+    assert "call add_to_shortlist with P-0025 and that number" in payload["note"]
+    assert "for_query" not in payload["note"] and "remembered" not in payload["note"]
+    assert {k: v for k, v in payload.items() if k not in ("note", "question")} == catalog.get("P-0025")
+    assert command.update["selected_product"] == compact_row(catalog.get("P-0025"))
+
+
+@pytest.mark.parametrize("messages", [
+    [HumanMessage("what is P-0025")],
+    [HumanMessage("mcb"), offered("P-0023", "P-0024"), HumanMessage("what is P-0025")],  # shown, but not this one
+    [HumanMessage("x"), ToolMessage(content="not json", tool_call_id="s-1"),
+     ToolMessage(content=json.dumps({"choices": "P-0025"}), tool_call_id="s-2"),
+     ToolMessage(content=json.dumps(["P-0025"]), tool_call_id="s-3"), HumanMessage("what is P-0025")],
+], ids=["typed-id", "another-choice-list", "malformed-tool-results"])
+async def test_details_of_a_product_that_was_not_offered_ask_nothing(catalog, messages):
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_after("P-0025", messages)))
+
+    assert "question" not in payload
+    assert_not_pending_note(payload["note"])
+
+
+async def test_details_of_a_product_already_on_the_shortlist_ask_nothing(catalog):
+    messages = [HumanMessage("mcb"), offered("P-0023", "P-0025"), HumanMessage("what is P-0025")]
+    payload = message_payload(await run(tools(catalog)["get_product_details"],
+                                        details_after("P-0025", messages, shortlist=[line(catalog, "P-0025", 2)])))
+
+    assert "question" not in payload
+    assert_not_pending_note(payload["note"])
+
+
+async def test_a_remembered_quantity_wins_over_the_how_many_question(catalog):
+    messages = [HumanMessage("add 2 mcb"), offered("P-0023", "P-0025"), HumanMessage("I choose P-0025")]
+    pending = {"mcb": {"quantity": 2, "choices": ["P-0023", "P-0025"]}}
+    payload = message_payload(await run(tools(catalog)["get_product_details"],
+                                        details_after("P-0025", messages, pending=pending)))
+
+    assert "question" not in payload
+    assert_pending_note(payload["note"], "P-0025", 2, "mcb")
+
+
+async def test_every_offered_product_keeps_the_question_within_the_cap(catalog):
+    get_product_details = tools(catalog)["get_product_details"]
+    for row in catalog.all():
+        messages = [offered(row["id"]), HumanMessage(f"I choose {row['id']}")]
+        payload = message_payload(await run(get_product_details, details_after(row["id"], messages)))
+        assert payload["question"] == HOW_MANY and "end the reply with the question below" in payload["note"]

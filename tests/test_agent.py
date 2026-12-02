@@ -612,7 +612,7 @@ def test_system_prompt_keeps_the_add_rules():
     assert "Call get_product_details for the picked id and do what its note says." in prompt
     assert "Add only when the user asks to add." in prompt
     assert ("Ask how many only when the user asked to add a specific, already chosen product without a "
-            "valid quantity.") in prompt
+            'valid quantity, or when a get_product_details result has a "question".') in prompt
     # replies end with the request: no offers, no "anything else?"
     assert "End the reply when the request is done: do not offer further help" in prompt
     assert 'write them as a bulleted list: one category per line, each line starting with "- "' in prompt
@@ -652,7 +652,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 750  # a round ceiling with headroom
+    assert len(SYSTEM_PROMPT.split()) <= 800  # a round ceiling with headroom (750 before category listings)
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
@@ -857,3 +857,66 @@ async def test_command_within_cap_passes_through_unchanged():
         return original
 
     assert await guard_tool_results.awrap_tool_call(tool_request(), handler) is original
+
+
+# ---------------------------------------------------------------- category listing and "how many?"
+
+
+async def test_a_pick_without_a_quantity_is_asked_how_many_and_the_answer_adds_it(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "pvc cable"}, "s1")),
+        AIMessage("Which one did you mean?"),
+        calls(("get_product_details", {"product_id": "P-0011"}, "d1")),
+        AIMessage("PVC Cable 2.5mm. How many would you like to add to your shortlist?"),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0011", "quantity": 10}]}, "a1")),
+        AIMessage("Added 10."),
+        calls(("get_product_details", {"product_id": "P-0011"}, "d2")),
+        AIMessage("Details shown."),
+    ])
+    search = QuerySearch({"pvc cable": ambiguous("P-0010", "P-0011", "P-0012")})
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=search)
+    config = {"configurable": {"thread_id": "how-many"}}
+
+    await agent.ainvoke({"messages": [HumanMessage("pvc cable")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage('I choose P-0011 for "pvc cable"')]}, config)
+    result = await agent.ainvoke({"messages": [HumanMessage("10")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("what is P-0011")]}, config)
+
+    picked = json.loads(tool_messages(model.seen[3])[-1].content)
+    assert picked["question"] == "How many would you like to add to your shortlist?"
+    assert "call add_to_shortlist with P-0011 and that number" in picked["note"]
+    assert [(row["product_id"], row["quantity"]) for row in result["shortlist"]] == [("P-0011", 10)]
+    again = json.loads(tool_messages(model.seen[7])[-1].content)  # on the shortlist now: a look asks nothing
+    assert "question" not in again and "end the reply without asking anything" in again["note"]
+
+
+async def test_a_category_request_reaches_the_model_as_the_whole_category(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "show me the fasteners"}, "s1")),
+        AIMessage("Here are the fasteners."),
+        calls(("get_product_details", {"product_id": "P-0003"}, "d1")),
+        AIMessage("How many?"),
+    ])
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=BrokenSearch())  # never ranked
+    config = {"configurable": {"thread_id": "listing"}}
+
+    result = await agent.ainvoke({"messages": [HumanMessage("show me the fasteners")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("P-0003")]}, config)
+
+    listing = json.loads(tool_messages(model.seen[1])[-1].content)
+    assert listing["status"] == "category_listing" and listing["categories"] == ["Fasteners"]
+    assert [choice["id"] for choice in listing["choices"]] == [row["id"] for row in catalog.in_category("Fasteners")]
+    assert len(listing["choices"]) == 9 and "truncated" not in listing
+    assert result.get("selected_product") is None and result["pending"] == {}
+    picked = json.loads(tool_messages(model.seen[3])[-1].content)  # one of the listed products: asked how many
+    assert picked["question"] == "How many would you like to add to your shortlist?"
+
+
+def test_the_prompt_covers_category_listings_and_the_how_many_question():
+    prompt = SYSTEM_PROMPT
+    # the model need not get this right: the tool lists a category from either argument
+    assert "For one whole category, pass its name from the list below as both query and category." in prompt
+    assert ('- "category_listing": show every product in "choices", one per line, as returned: add none and '
+            "leave none out.") in prompt
+    assert ("Ask how many only when the user asked to add a specific, already chosen product without a valid "
+            'quantity, or when a get_product_details result has a "question".') in prompt

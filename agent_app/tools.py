@@ -1,5 +1,9 @@
 """The four tools: search_products, get_product_details, add_to_shortlist, get_shortlist.
 
+A request for a whole category is not ranked: `search_products` returns every product of the
+category (`_categories_named` decides), since a ranking shows at most five products and fills the
+list from other categories.
+
 Every payload the model reads goes through `fit` (the 2,000-character cap). Tools that change
 state return a `Command` carrying their own ToolMessage (built by `_message`); the read-only
 `get_shortlist` returns a dict.
@@ -17,7 +21,7 @@ from langchain.tools import BaseTool, InjectedState, InjectedToolCallId, tool
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
-from agent_app.search import HybridSearch
+from agent_app.search import HybridSearch, tokenise
 from agent_app.services import Catalog, choice_row, compact_row, fit
 from agent_app.state import Replace, ShortlistItem, shortlist_totals
 from catalog import ProductNotFound
@@ -42,6 +46,13 @@ _BAD_QUANTITY = "invalid_quantity: quantity must be a whole number from 1 to 10,
 _CLARIFY_NOTE = (
     'Before replying, add any other items from this request whose search returned "selected" in one '
     "add_to_shortlist call. Then show this question and these choices; this item is added after the user picks."
+)
+HOW_MANY = "How many would you like to add to your shortlist?"
+# Words of a browsing request that name no product: "show me all the fasteners", "what tools do you have?".
+_FILLER = frozenset(
+    "a all an and any are available browse can categories category do every everything for from get give got "
+    "have i in is items list me of our please product products range s see sell show the there to under want "
+    "what which whole you your".split()
 )
 _QUANTITY_NOT_REMEMBERED = (
     "The quantity given was not valid (it must be a whole number from 1 to 10,000) and was not kept."
@@ -160,6 +171,51 @@ _NOT_PENDING = (
 )
 
 
+def _pick_note(product_id: str) -> str:
+    """After details of a product the user was shown as a choice, with no quantity given anywhere."""
+    return ("No quantity is pending for this product. If the user's message gave a quantity to add, call "
+            "add_to_shortlist with it. Otherwise give these details and end the reply with the question below; "
+            f"when the user answers with a number, call add_to_shortlist with {product_id} and that number.")
+
+
+def _awaits_quantity(product_id: str, state: dict) -> bool:
+    """True when `product_id` was among the choices of a search result in this conversation (a
+    clarification or a category listing) and is not on the shortlist yet: the user is choosing it,
+    so the reply asks how many. A typed id that was never offered is a look, and asks nothing.
+    """
+    if any(isinstance(line, dict) and line.get("product_id") == product_id for line in state.get("shortlist") or []):
+        return False
+    for message in state.get("messages") or []:
+        content = getattr(message, "content", None)
+        if getattr(message, "type", None) != "tool" or not isinstance(content, str):
+            continue
+        try:
+            payload = json.loads(content)
+        except ValueError:
+            continue
+        choices = payload.get("choices") if isinstance(payload, dict) else None
+        if isinstance(choices, list) and any(isinstance(c, dict) and c.get("id") == product_id for c in choices):
+            return True
+    return False
+
+
+def _categories_named(query: str, category: str | None, names: list[str]) -> list[str]:
+    """The categories a browsing request asks for in full; `[]` when it is a product search.
+
+    The query's words, without filler ("show", "me", "the", ...), must all be whole words of a
+    category's name: "fasteners", "show me the cables and wiring", "tools" (Hand Tools and Power
+    Tools). With `category` (a name from `names`), only that one, and also when no word is left
+    ("everything" in Fasteners). "electrical" is not "electricals", and "cable" or "pvc cables" is
+    a product search.
+    """
+    words = {name: set(tokenise(name)) for name in names}
+    in_a_name = set().union(*words.values()) if words else set()
+    wanted = {token for token in tokenise(query) if token not in _FILLER or token in in_a_name}
+    if category is not None:
+        return [category] if wanted <= words[category] else []
+    return [name for name in names if wanted and wanted <= words[name]]
+
+
 def _last_user_text(state: dict) -> str:
     for message in reversed(state.get("messages") or []):
         if getattr(message, "type", None) == "human":
@@ -223,13 +279,29 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         Returns JSON with "status": "selected" (one confident match in "product", now the
         selected product), "needs_clarification" (up to 5 "choices" to show the user; after they
         pick one, call get_product_details for the picked id, then add_to_shortlist with the
-        remembered quantity if one is pending) or "no_results" (with every category name in
-        "suggestions"). When a quantity was given, a "note" says what to add before replying (a
-        "selected" result, or a clarification with a valid quantity).
+        remembered quantity if one is pending), "category_listing" (the query asked for a whole
+        category: every product of it in "choices", all to be shown) or "no_results" (with every
+        category name in "suggestions"). When a quantity was given, a "note" says what to add
+        before replying (a "selected" result, or a clarification with a valid quantity).
         Scores and "confidence" are 0..1. A category the catalog does not have is ignored: all
         categories are searched and "category_note" says so.
         """
         category = (category or "").strip() or None
+        if quantity is None:  # browsing; with a quantity the user is adding one product: ranked below
+            known = next((name for name in suggestions if category and name.strip().casefold() == category.casefold()), None)
+            named = _categories_named(query, known, suggestions)
+            if named:
+                rows = [{**choice_row(row), **({"category": name} if len(named) > 1 else {})}
+                        for name in named for row in catalog.in_category(name)]
+                payload = {
+                    "status": "category_listing",
+                    "categories": named,
+                    "count": len(rows),
+                    "choices": rows,
+                    "note": f"These are all {len(rows)} products in {' and '.join(named)}. Show every one on its "
+                            "own line with id, name and price: add none and leave none out. Ask nothing.",
+                }
+                return Command(update={"messages": [_message(payload, tool_call_id)]})
         category_note = None
         if category is not None and not catalog.in_category(category):
             category_note = f"No category named '{_short_name(category)}'; searched all categories."
@@ -278,8 +350,9 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         """Full details for one product id (e.g. P-0001): price, currency, stock, unit and description.
 
         Makes it the selected product. A "note" says what to do next: add it for the pending
-        clarification it answers, or give the details and stop. An unknown id returns
-        "status": "not_found".
+        clarification it answers, ask the "question" (how many) when the product was one of the
+        choices shown and no quantity was given, or give the details and stop. An unknown id
+        returns "status": "not_found".
         """
         row = _lookup(catalog, product_id)
         if row is None:
@@ -289,6 +362,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
             }
             return Command(update={"messages": [_message(payload, tool_call_id)]})
         payload = {**row, "note": _details_note(row["id"], state or {})}
+        if payload["note"] is _NOT_PENDING and _awaits_quantity(row["id"], state or {}):
+            payload.update(note=_pick_note(row["id"]), question=HOW_MANY)
         return Command(update={"selected_product": compact_row(row), "messages": [_message(payload, tool_call_id)]})
 
     @tool

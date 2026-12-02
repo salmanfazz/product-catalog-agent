@@ -257,3 +257,9 @@ def test_reply_markdown_leaves_bullets_and_paragraphs_readable():
 def test_reply_markdown_shows_a_dollar_sign_literally():
     assert reply_markdown("costs $5") == "costs \\$5"
     assert reply_markdown("no change here") == "no change here"
+
+
+def test_choices_from_a_category_listing_are_clickable_too():
+    content = json.dumps({"status": "category_listing", "categories": ["Fasteners"], "count": 3, "choices": CHOICES})
+
+    assert choices_from_tool_message(content) == CHOICES
