@@ -10,9 +10,9 @@ The floor (0.55) and the margin (0.10) were my starting values. I kept them, bec
 
 The trade-off is asking over guessing, deliberately: a wrong item in a purchase shortlist is worse than an extra question. Of the 20 eval queries, 7 are auto-selected (all correct), 1 finds nothing and 12 are asked, each with the expected product among the choices.
 
-**When auto-select goes wrong.** When a wrong product matches on both words and meaning, or on its code, and leads by 0.10. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins, 0.649 to 0.424.
+**When auto-select goes wrong.** When a wrong product matches on both words and meaning, or its code, and leads by 0.10. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins: 0.649 to 0.424 overall.
 
-Other failures are misses or wrong questions, not wrong selections: the eval's `dynabolt` and `disposable hand protection`, off-catalog queries with a short word inside names (`a pizza` asks, angle grinder first), and codes typed without dashes (`FSTHBM12X50` finds nothing: no typo tolerance).
+Other failures are misses or wrong questions, not wrong selections: the eval's `dynabolt` and `disposable hand protection`, off-catalog queries with a short word inside names (`a pizza` asks, angle grinder first), and codes typed without dashes (`FSTHBM12X50` finds nothing: no separator tolerance).
 
 ## b. What you verified about CatalogService before building on it, and how. If you found something wrong with it, say what, and how you found it.
 

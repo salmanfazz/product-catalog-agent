@@ -305,7 +305,7 @@ def test_out_of_catalog_queries_are_no_results(real_search):
 
 
 # Known failures outside the 20 eval queries, pinned with the shipped defaults so they stay on
-# record (docs/eval-notes.md, "Known wrong auto-select outside the eval set"). These assert what the
+# record (docs/eval-notes.md, "Known search failures outside the eval set"). These assert what the
 # search does today, not what it should do: a change that fixes one must update this test and the
 # notes together.
 

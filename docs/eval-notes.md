@@ -168,7 +168,8 @@ the next eval query is `elcb` at 0.331, a gap of 0.070 above `iphone charger`.
 rough threshold, not a proven boundary. The rule also cannot fire whenever any query token is a
 substring of some name or code: keyword matching is substring-based, so short words match
 inside longer ones ("can" in "lubricant"), and an off-catalog query containing such a word
-gets `kw > 0` and goes to `needs_clarification` instead.
+gets `kw > 0` and goes to `needs_clarification` instead (for example `a pizza`: "a" is inside
+most names, so it asks with an angle grinder first).
 
 ## The one tuning change: prediction (written after the raw and untuned runs, before the tuned run)
 
@@ -332,7 +333,7 @@ Accepted costs:
   query, and the slow test still lists `dynabolt` as the known collision with the off-catalog
   queries.
 
-## Known wrong auto-select outside the eval set
+## Known search failures outside the eval set
 
 Found after the eval, with the shipped config and the real model; none of these is among the 20
 queries, and nothing was changed for them.
