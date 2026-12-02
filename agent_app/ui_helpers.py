@@ -3,7 +3,8 @@
 `choices_from_tool_message` reads the clarification choices out of a `search_products` result,
 `clarification_groups` collects them (with the query each answers) for every clarification in a
 turn, and `choice_message` is the text a click on a choice sends;
-`shortlist_rows` and `shortlist_totals_text` format the agent's shortlist state for the side panel.
+`shortlist_rows` and `shortlist_totals_text` format the agent's shortlist state for the side panel;
+`catalog_rows` and `catalog_categories` build the read-only catalog browser.
 The totals come from `shortlist_totals`, the same function `get_shortlist` uses.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ from agent_app.state import shortlist_totals
 
 UNAVAILABLE = "unavailable"
 EMPTY_SHORTLIST = "Shortlist is empty"
+ALL_CATEGORIES = "All categories"
 
 
 def choices_from_tool_message(content: str) -> list[dict]:
@@ -100,6 +102,32 @@ def shortlist_rows(state: dict) -> list[dict]:
         rows.append({"id": line["product_id"], "name": line["name"], "quantity": line["quantity"],
                      "unit price": unit_price, "line total": line_total})
     return rows
+
+
+def catalog_categories(products: list[dict]) -> list[str]:
+    """The distinct category names, sorted."""
+    return sorted({str(product.get("category")) for product in products})
+
+
+def catalog_rows(products: list[dict], category: str | None = None) -> list[dict]:
+    """The read-only catalog table: id, code, name, category, price, unit, stock, sorted by
+    category then id; only `category`'s products unless it is None or ALL_CATEGORIES.
+
+    Price and stock are text ("unavailable", "unknown" for nulls) so each column has one type.
+    """
+    rows = []
+    for product in products:
+        if category not in (None, ALL_CATEGORIES) and product.get("category") != category:
+            continue
+        price, stock = product.get("price"), product.get("stock")
+        if price is None:
+            price_text = UNAVAILABLE
+        else:
+            price_text = _money(price, product["currency"]) if product.get("currency") else f"{price:.2f}"
+        rows.append({"id": product.get("id"), "code": product.get("code"), "name": product.get("name"),
+                     "category": product.get("category"), "price": price_text, "unit": product.get("uom"),
+                     "stock": "unknown" if stock is None else str(stock)})
+    return sorted(rows, key=lambda row: (str(row["category"]), str(row["id"])))
 
 
 def shortlist_totals_text(state: dict) -> str:

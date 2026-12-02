@@ -337,3 +337,50 @@ def test_new_session_starts_a_fresh_thread_and_clears_the_history(scripted):
     assert at.session_state["thread_id"] != first_thread
     assert chat(at) == []
     assert shortlist_panel(at) == ([], [ui_helpers.EMPTY_SHORTLIST])
+
+
+# ---------------------------------------------------------------- the catalog browser
+
+
+def catalog_table(at: AppTest) -> list[dict]:
+    return at.expander[0].dataframe[0].value.to_dict("records")
+
+
+def test_catalog_browser_filters_by_category_without_touching_the_agent(scripted):
+    model = scripted([])  # any model call would fail loudly: the script is empty
+    products = Catalog().all()
+    at = start()
+
+    assert at.expander[0].label == f"Browse the catalog ({len(products)} products)"
+    assert at.selectbox[0].options == [ui_helpers.ALL_CATEGORIES, *sorted({p["category"] for p in products})]
+    assert len(catalog_table(at)) == 63
+    assert "name, code or id" in at.expander[0].caption[0].value
+
+    at.selectbox[0].select("Fasteners").run()
+    assert not at.exception
+    fasteners = catalog_table(at)
+    assert len(fasteners) == sum(p["category"] == "Fasteners" for p in products)
+    assert {row["category"] for row in fasteners} == {"Fasteners"}
+
+    at.selectbox[0].select("Cables & Wiring").run()
+    assert {row["category"] for row in catalog_table(at)} == {"Cables & Wiring"}
+
+    assert model.seen == []
+    assert chat(at) == []
+    assert shortlist_panel(at) == ([], [ui_helpers.EMPTY_SHORTLIST])
+    assert at.session_state["choice_groups"] == []
+
+
+def test_catalog_browser_renders_when_the_key_is_missing(monkeypatch):
+    no_env(monkeypatch)
+    monkeypatch.setattr(app, "make_model", functools.partial(config.make_model, dotenv_path=None))
+
+    at = AppTest.from_string(SCRIPT, default_timeout=TIMEOUT).run()
+
+    assert not at.exception
+    assert len(at.error) == 1 and "LLM_API_KEY is not set" in at.error[0].value
+    assert len(at.chat_input) == 0
+    assert len(catalog_table(at)) == 63
+    at.selectbox[0].select("Fasteners").run()
+    assert not at.exception
+    assert {row["category"] for row in catalog_table(at)} == {"Fasteners"}

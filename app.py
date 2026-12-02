@@ -23,6 +23,9 @@ from agent_app.config import ConfigError, make_model
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog
 from agent_app.ui_helpers import (
+    ALL_CATEGORIES,
+    catalog_categories,
+    catalog_rows,
     choice_label,
     choice_message,
     clarification_groups,
@@ -53,9 +56,31 @@ class AgentLoop:
         self.loop.close()
 
 
+@st.cache_resource(show_spinner=False)
+def shared_catalog() -> Catalog:
+    """The one catalog per server: the agent's search and the catalog browser both read it."""
+    return Catalog()
+
+
 def make_search() -> HybridSearch:
     """The agent's search: the real catalog and hybrid search (tests replace this)."""
-    return HybridSearch(Catalog())
+    return HybridSearch(shared_catalog())
+
+
+@st.cache_data(show_spinner=False)
+def catalog_table(category: str) -> list[dict]:
+    """The browser's rows for one category (static data, built once per category)."""
+    return catalog_rows(shared_catalog().all(), category)
+
+
+def catalog_browser() -> None:
+    """Read-only: it reads the catalog, never the agent, so it costs no model call."""
+    everything = catalog_table(ALL_CATEGORIES)
+    with st.expander(f"Browse the catalog ({len(everything)} products)"):
+        options = [ALL_CATEGORIES, *catalog_categories(everything)]
+        category = st.selectbox("Category", options, key="catalog_category")
+        st.dataframe(catalog_table(category), hide_index=True)
+        st.caption("To see a product's details or add it, type its name, code or id in the chat.")
 
 
 @st.cache_resource(show_spinner=False)
@@ -108,6 +133,7 @@ def shortlist_panel(agent: Any, loop: AgentLoop) -> None:
 
 def main() -> None:
     st.title("Product catalog assistant")
+    catalog_browser()  # above the setup hint, so it works without a key
     try:
         agent = shared_agent()
     except ConfigError as exc:

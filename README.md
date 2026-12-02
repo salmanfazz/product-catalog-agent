@@ -47,6 +47,7 @@ Then edit `.env`:
 
 A small Streamlit page over the same agent, with the same `.env` settings as the chat loop.
 
+- "Browse the catalog", above the chat, is a read-only table of every product (id, code, name, category, price, unit, stock) with a category filter. It reads the catalog directly and does not go through the agent, so it makes no model call and works without an API key.
 - The chat panel shows the conversation. When a search needs a choice, the choices appear as buttons under the reply. A click sends an ordinary message (`I choose P-0004 for "hex bolt m8"`, naming the item the choice answers) to the agent, exactly as if you had typed it.
 - The side panel shows the shortlist read from the agent's state: each item with its quantity, unit price and line total, and the total per currency. Items without a price show "unavailable" and are left out of the total. "New session" starts a fresh conversation and an empty shortlist.
 - Without an API key the page shows the setup hint instead of the chat. A failed model call shows a one-line message, and you can send the next message as usual.

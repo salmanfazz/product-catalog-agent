@@ -6,8 +6,12 @@ import json
 import pytest
 from langchain.messages import AIMessage, HumanMessage, ToolMessage
 
+from agent_app.services import Catalog
 from agent_app.state import shortlist_totals
 from agent_app.ui_helpers import (
+    ALL_CATEGORIES,
+    catalog_categories,
+    catalog_rows,
     choice_label,
     choice_message,
     choices_from_tool_message,
@@ -170,3 +174,68 @@ def test_shortlist_totals_is_the_arithmetic_get_shortlist_uses():
              line("P-0005", 1, 0.2, currency="USD")]
 
     assert shortlist_totals(lines) == ({"MYR": 5.55, "USD": 0.4, "unknown": 0.3}, ["P-0002"])
+
+
+# ---------------------------------------------------------------- catalog_rows and catalog_categories
+
+PRODUCTS = Catalog().all()
+
+
+def product(product_id, category="Fasteners", price=1.5, currency="MYR", stock=10, **extra):
+    return {"id": product_id, "code": f"C-{product_id}", "name": f"Name {product_id}", "category": category,
+            "description": "not shown", "price": price, "currency": currency, "uom": "PCS", "stock": stock, **extra}
+
+
+def test_catalog_rows_lists_every_product_with_the_browser_columns():
+    rows = catalog_rows(PRODUCTS)
+
+    assert len(rows) == len(PRODUCTS) == 63
+    assert all(list(row) == ["id", "code", "name", "category", "price", "unit", "stock"] for row in rows)
+    assert catalog_rows(PRODUCTS, ALL_CATEGORIES) == rows
+    assert catalog_rows(PRODUCTS, None) == rows
+
+
+@pytest.mark.parametrize("category", ["Fasteners", "Cables & Wiring", "Electricals"])
+def test_catalog_rows_filters_by_category(category):
+    expected = sorted(row["id"] for row in PRODUCTS if row["category"] == category)
+
+    rows = catalog_rows(PRODUCTS, category)
+
+    assert [row["id"] for row in rows] == expected
+    assert {row["category"] for row in rows} == {category}
+    assert len(rows) == {"Fasteners": 9, "Cables & Wiring": 13, "Electricals": 4}[category]
+
+
+def test_catalog_rows_formats_price_and_stock():
+    rows = catalog_rows([product("P-1", price=1.85, stock=420), product("P-2", price=None, stock=None),
+                         product("P-3", price=185.0, stock=0), product("P-4", price=2, currency=None)])
+
+    assert [(row["price"], row["stock"]) for row in rows] == [
+        ("1.85 MYR", "420"), ("unavailable", "unknown"), ("185.00 MYR", "0"), ("2.00", "10")]
+    assert rows[0] == {"id": "P-1", "code": "C-P-1", "name": "Name P-1", "category": "Fasteners",
+                       "price": "1.85 MYR", "unit": "PCS", "stock": "420"}
+
+
+def test_catalog_rows_on_the_real_data_shows_null_price_null_stock_and_zero_stock():
+    by_id = {row["id"]: row for row in catalog_rows(PRODUCTS)}
+
+    assert by_id["P-0053"]["price"] == "unavailable"
+    assert by_id["P-0008"]["stock"] == "unknown"
+    assert by_id["P-0028"]["stock"] == "0"
+
+
+def test_catalog_rows_sorted_by_category_then_id_and_input_untouched():
+    products = [product("P-9", category="B"), product("P-2", category="B"), product("P-5", category="A")]
+    before = [dict(row) for row in products]
+
+    assert [(row["category"], row["id"]) for row in catalog_rows(products)] == [("A", "P-5"), ("B", "P-2"), ("B", "P-9")]
+    assert products == before
+    real = [(row["category"], row["id"]) for row in catalog_rows(PRODUCTS)]
+    assert real == sorted(real)
+
+
+def test_catalog_categories_are_the_sorted_real_names():
+    assert catalog_categories(PRODUCTS) == sorted({row["category"] for row in PRODUCTS})
+    assert catalog_categories([product("P-1", category="B"), product("P-2", category="A"),
+                               product("P-3", category="B")]) == ["A", "B"]
+    assert catalog_categories([]) == []
