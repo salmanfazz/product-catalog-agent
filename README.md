@@ -18,6 +18,8 @@ cp .env.example .env
 
 If your Python 3.12 has another command name (for example `py -3.12` on Windows), use that to create the venv.
 
+`requirements-lock.txt` records the exact version of every installed package the tests and eval results were produced with (macOS on Apple silicon, Python 3.12.7). If a newer indirect dependency breaks the install or the tests, install with it as a constraints file: `.venv/bin/pip install -r requirements.txt -c requirements-lock.txt`.
+
 Then edit `.env`:
 
 - `LLM_API_KEY`: your API key.

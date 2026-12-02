@@ -163,6 +163,16 @@ def test_torqmax_is_stub_vs_real(svc):
     assert ids(svc.search("torqmax")) == ["P-0042", "P-0043"]
 
 
+def test_p0055_name_and_code_are_swapped(svc):
+    row = svc.get_product("P-0055")
+    # The name holds a code-like string and the code holds the product's name.
+    assert row["name"] == "WD-40/400ML"
+    assert row["code"] == "Multi Purpose Lubricant Spray"
+    assert row["description"].startswith("Penetrating lubricant")
+    # It is the only code with a space inside it.
+    assert [r["id"] for r in svc.all_products() if " " in r["code"].strip()] == ["P-0055"]
+
+
 # -- exploratory-pass invariants -----------------------------------------
 
 

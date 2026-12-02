@@ -210,7 +210,7 @@ def test_top_k_of_one_still_compares_against_runner_up():
     # top_k only caps the hits returned; the margin check still sees the second-best product.
     config = SearchConfig(
         w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
-        floor=0.55, margin=0.10, min_sem=0.25, top_k=1,
+        floor=0.55, margin=0.10, min_sem=0.25, top_k=1, exact_code_only=True,
     )
     decision = _fake_search(config, embedder=ConstantEmbedder()).decide("Cable Gland PG16")
     assert decision.status == "needs_clarification"
@@ -248,7 +248,7 @@ def test_unknown_category_is_no_results():
 def test_decision_hits_capped_at_top_k():
     config = SearchConfig(
         w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
-        floor=0.55, margin=0.10, min_sem=0.25, top_k=3,
+        floor=0.55, margin=0.10, min_sem=0.25, top_k=3, exact_code_only=True,
     )
     decision = _fake_search(config).decide("cable")
     assert decision.status == "needs_clarification"
@@ -302,3 +302,46 @@ def test_out_of_catalog_queries_are_no_results(real_search):
             assert status == "no_results", item["query"]
         else:
             assert status != "no_results", item["query"]
+
+
+# Known failures outside the 20 eval queries, pinned with the shipped defaults so they stay on
+# record (docs/eval-notes.md, "Known wrong auto-select outside the eval set"). These assert what the
+# search does today, not what it should do: a change that fixes one must update this test and the
+# notes together.
+
+
+@pytest.mark.slow
+def test_known_wrong_auto_select_torq_max(real_search):
+    # Known wrong selection, not desired behaviour: "torq max" auto-selects the empty brand stub
+    # P-0042 (name "TORQMAX") instead of the torque wrench P-0043 (code "TORQMAX"). Both get full
+    # keyword credit through substrings, neither gets the exact-code bonus, and the stub's
+    # semantic score wins.
+    wrong = real_search.decide("torq max")
+    assert wrong.status == "selected"
+    assert [hit.id for hit in wrong.hits[:2]] == ["P-0042", "P-0043"]
+    # With a word only the wrench has, the right product is selected.
+    right = real_search.decide("torqmax wrench")
+    assert right.status == "selected"
+    assert right.hits[0].id == "P-0043"
+
+
+@pytest.mark.slow
+def test_known_miss_code_typed_without_dashes(real_search):
+    # Known miss, not desired behaviour: there is no tolerance for typos or missing separators,
+    # so P-0001's code typed without its dashes matches no keyword and finds nothing.
+    assert real_search.decide("FSTHBM12X50").status == "no_results"
+    for query in ("FST-HB-M12X50", "fst-hb-m12x50"):
+        decision = real_search.decide(query)
+        assert (decision.status, decision.hits[0].id) == ("selected", "P-0001"), query
+
+
+@pytest.mark.slow
+def test_single_typos_in_ordinary_words_still_rank_the_product_first(real_search):
+    expected = {
+        "tape mesure 5m": ("selected", "P-0041"),
+        "led panle 18w": ("selected", "P-0032"),
+        "angle grindr": ("needs_clarification", "P-0045"),
+    }
+    for query, (status, product_id) in expected.items():
+        decision = real_search.decide(query)
+        assert (decision.status, decision.hits[0].id) == (status, product_id), query
