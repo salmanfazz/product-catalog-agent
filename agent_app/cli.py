@@ -19,6 +19,7 @@ import httpx
 import openai
 from langchain.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphRecursionError
 
 from agent_app.agent import build_agent
 from agent_app.config import ConfigError, make_model
@@ -26,6 +27,7 @@ from agent_app.search import HybridSearch
 from agent_app.services import Catalog
 
 EMPTY_REPLY = "The assistant returned an empty reply. Please try again."
+_KEPT = "Anything done before the error was kept, so check the shortlist before repeating a request to add."
 QUIT_WORDS = {"quit", "exit"}
 GREETING = "Product catalog assistant. Type a request, or 'quit' to leave (Ctrl-C or Ctrl-D also work)."
 
@@ -47,19 +49,23 @@ def _content_text(content: Any) -> str:
 
 
 def _error_line(exc: Exception) -> str:
-    """One line saying what went wrong and what to do. Only the exception type is ever shown."""
+    """One line saying what went wrong and what to do. Only the exception type is ever shown.
+
+    Tool calls made before the failure were kept (an add stays added), so no line says to resend.
+    """
     if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return "Authentication problem: the model provider rejected the API key. Check LLM_API_KEY in .env, then try again."
-    if isinstance(exc, openai.RateLimitError):
-        return "Rate limit: the model provider is limiting requests. Wait a minute, then send your message again."
-    if isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException, TimeoutError)):
-        return "Timeout: the model provider took too long to answer. Send your message again."
-    if isinstance(exc, (openai.APIConnectionError, httpx.TransportError, ConnectionError)):
-        return "Connection problem: could not reach the model provider. Check your network, then send your message again."
-    return (
-        f"Unexpected error ({type(exc).__name__}). Send your message again; "
-        "if it keeps happening, check the model settings in .env."
-    )
+        what = "Authentication problem: the model provider rejected the API key. Check LLM_API_KEY in .env, then try again."
+    elif isinstance(exc, openai.RateLimitError):
+        what = "Rate limit: the model provider is limiting requests. Wait a minute, then try again."
+    elif isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException, TimeoutError)):
+        what = "Timeout: the model provider took too long to answer. Try again."
+    elif isinstance(exc, (openai.APIConnectionError, httpx.TransportError, ConnectionError)):
+        what = "Connection problem: could not reach the model provider. Check your network, then try again."
+    elif isinstance(exc, GraphRecursionError):
+        what = "The assistant took too many steps on this request and stopped. Rephrase it or split it into smaller requests."
+    else:
+        what = f"Unexpected error ({type(exc).__name__}). If it keeps happening, check the model settings in .env."
+    return f"{what} {_KEPT}"
 
 
 async def run_turn(agent: Any, thread_id: str, user_text: str) -> str:
@@ -145,7 +151,7 @@ def _ctrl_c_interrupts_the_prompt() -> Iterator[None]:
 
 
 async def _chat(agent, thread_id, search, args, read_line, write, transcript) -> None:
-    write("Loading the product index (first run only)...")
+    write("Loading the product index (the first run also downloads the embedding model)...")
     try:
         search.rank("warm up")
     except Exception as exc:

@@ -103,6 +103,26 @@ async def test_run_turn_converts_model_exception_to_message(search, monkeypatch,
     assert word in message.lower()
     assert "\n" not in message and message.strip()
     assert KEY not in message
+    # changes made before the error are kept: resending an add would double it
+    assert "send your message again" not in message.lower()
+    assert "was kept" in message and "check the shortlist before repeating a request to add" in message
+
+
+async def test_run_turn_reports_a_runaway_turn_in_its_own_words(search):
+    agent, _ = make_agent([tool_call("search_products", {"query": "x"}, f"s{i}") for i in range(40)], search)
+
+    message = await cli.run_turn(agent, "t1", "find x")
+
+    assert "too many steps" in message and "split" in message
+    assert ".env" not in message  # not a settings problem
+    assert "was kept" in message and "\n" not in message
+
+
+def test_main_loading_line_does_not_claim_every_start_is_the_first(search):
+    _, printed, _ = run_main([], [], [], search)
+
+    assert not any("first run only" in line for line in printed)
+    assert any(line.startswith("Loading the product index") for line in printed)
 
 
 async def test_run_turn_after_a_failed_turn_the_same_thread_still_works(search):

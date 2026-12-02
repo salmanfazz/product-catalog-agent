@@ -368,6 +368,38 @@ def test_system_prompt_keeps_the_add_rules():
     assert "To add one item or several" in prompt
     # adding only on request; a question about products does not add
     assert "Add only when the user asks to add." in prompt and "search and report without adding" in prompt
+    # an id the user typed goes to get_product_details, not to a search that cannot find ids
+    assert ("If the user gives a product id themselves (for example P-0001), do not search for it: "
+            "call get_product_details with that id.") in prompt
+    assert "Product ids come only from tool results in this conversation or from the user's own message." in prompt
+    # removing an item or lowering a quantity: adding cannot do it (quantities must be positive)
+    assert ("Use replace=true only when the user asks to replace or clear the shortlist, remove an item or "
+            "lower a quantity. Then pass the full corrected list: every item to keep, with its quantity, "
+            "as get_shortlist shows it.") in prompt
+    assert "not_found from get_product_details" in prompt
+
+
+def test_system_prompt_stays_short():
+    assert len(SYSTEM_PROMPT.split()) <= 420
+
+
+async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
+    # what the prompt's removal rule relies on, through the real graph and reducer
+    model = ScriptedChatModel([
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5},
+                                              {"product_id": "P-0002", "quantity": 3}]}, "a1")),
+        AIMessage("Added."),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 2}], "replace": True}, "a2")),
+        AIMessage("Done: P-0002 removed, P-0001 now 2."),
+    ])
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=QuerySearch({}))
+    config = {"configurable": {"thread_id": "remove"}}
+
+    await agent.ainvoke({"messages": [HumanMessage("add 5 of P-0001 and 3 of P-0002")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("remove P-0002 and make P-0001 just 2")]}, config)
+
+    state = (await agent.aget_state(config)).values
+    assert [(line["product_id"], line["quantity"]) for line in state["shortlist"]] == [("P-0001", 2)]
 
 
 async def test_agent_merges_quantities_across_turns(catalog):
