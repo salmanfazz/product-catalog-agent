@@ -1,7 +1,8 @@
 """Streamlit UI over the catalog agent: `.venv/bin/streamlit run app.py`.
 
 A chat panel and a shortlist side panel, as a thin layer over the same agent as the terminal loop.
-Every message, typed or a click on a clarification choice ("I choose <id>"), goes to the agent
+Every message, typed or a click on a clarification choice ('I choose <id> for "<query>"', or
+"I choose <id>" when the query is unknown), goes to the agent
 through `agent_app.cli.run_turn`. The side panel reads the shortlist from the agent's state for
 this session's thread; the UI keeps no copy of it.
 """
@@ -21,7 +22,13 @@ from agent_app.cli import run_turn, thread_messages
 from agent_app.config import ConfigError, make_model
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog
-from agent_app.ui_helpers import choice_label, clarification_groups, shortlist_rows, shortlist_totals_text
+from agent_app.ui_helpers import (
+    choice_label,
+    choice_message,
+    clarification_groups,
+    shortlist_rows,
+    shortlist_totals_text,
+)
 
 
 class AgentLoop:
@@ -67,7 +74,7 @@ def shared_agent() -> Any:
 def new_session() -> None:
     st.session_state.thread_id = uuid.uuid4().hex
     st.session_state.history = []  # [{"role": "user" | "assistant", "content": str}]
-    st.session_state.choice_groups = []  # the latest turn's clarifications: [{"heading", "choices"}]
+    st.session_state.choice_groups = []  # the latest turn's clarifications: [{"heading", "query", "choices"}]
 
 
 def queue_message(text: str) -> None:
@@ -126,7 +133,7 @@ def main() -> None:
                     show(group["heading"])
                     for choice in group["choices"]:
                         st.button(choice_label(choice), key=f"choice-{index}-{group_index}-{choice['id']}",
-                                  on_click=queue_message, args=(f"I choose {choice['id']}",))
+                                  on_click=queue_message, args=(choice_message(choice["id"], group.get("query")),))
 
     if text:
         with st.chat_message("user"):

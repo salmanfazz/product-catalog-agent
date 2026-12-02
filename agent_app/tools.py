@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from collections import Counter
 from typing import Annotated, Any
 
 from langchain.messages import ToolMessage
@@ -103,9 +102,29 @@ def _add_summary(results: list[dict], added: int, replace: bool) -> str:
     return text
 
 
+def _clears_for(added: list[ShortlistItem], pending: dict) -> dict[str, None]:
+    """The pending entries the added lines answer: at most one per added line.
+
+    Among the entries whose choices contain the added id, a line clears the first whose remembered
+    quantity equals the added quantity, otherwise the oldest; another open item that offers the
+    same product keeps its quantity.
+    """
+    cleared: dict[str, None] = {}
+    for line in added:
+        offering = [key for key, entry in pending.items() if key not in cleared and isinstance(entry, dict)
+                    and line["product_id"] in (entry.get("choices") or [])]
+        if offering:
+            same = [key for key in offering if pending[key].get("quantity") == line["quantity"]]
+            cleared[(same or offering)[0]] = None
+    return cleared
+
+
+def _short_name(text: str, limit: int = 60) -> str:
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
 def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
-    counts = Counter(str(row.get("category")) for row in catalog.all())
-    suggestions = sorted(counts, key=lambda name: (-counts[name], name))[:MAX_CHOICES]
+    suggestions = sorted(catalog.categories())  # every real category name: the model cannot guess them
 
     @tool
     async def search_products(
@@ -120,9 +139,15 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         Returns JSON with "status": "selected" (one confident match in "product", now the
         selected product), "needs_clarification" (up to 5 "choices" to show the user; after they
         pick one, call get_product_details for the picked id, then add_to_shortlist with the
-        remembered quantity if one is pending) or "no_results" (with category "suggestions").
-        Scores and "confidence" are 0..1.
+        remembered quantity if one is pending) or "no_results" (with every category name in
+        "suggestions"). Scores and "confidence" are 0..1. A category the catalog does not have is
+        ignored: all categories are searched and "category_note" says so.
         """
+        category = (category or "").strip() or None
+        category_note = None
+        if category is not None and not catalog.in_category(category):
+            category_note = f"No category named '{_short_name(category)}'; searched all categories."
+            category = None
         decision = await asyncio.to_thread(search.decide, query, category)
         hits = decision.hits[:MAX_CHOICES]
         update: dict[str, Any] = {}
@@ -150,6 +175,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
                 update["pending"] = {query: {"quantity": quantity, "choices": [hit.id for hit in hits]}}
             elif quantity is not None:
                 payload["quantity_note"] = _QUANTITY_NOT_REMEMBERED
+        if category_note:
+            payload["category_note"] = category_note
         update["messages"] = [_message(payload, tool_call_id)]
         return Command(update=update)
 
@@ -199,9 +226,7 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         update: dict[str, Any] = {}
         if added or (replace and not items):
             update["shortlist"] = Replace(added) if replace else added
-        added_ids = {line["product_id"] for line in added}
-        stale = {key: None for key, entry in (state.get("pending") or {}).items()
-                 if added_ids.intersection(entry.get("choices") or [])}
+        stale = _clears_for(added, state.get("pending") or {})
         if stale:
             update["pending"] = stale
         payload = {"items": results, "message": _add_summary(results, len(added), replace)}

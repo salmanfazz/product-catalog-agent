@@ -192,9 +192,64 @@ async def test_search_no_results_has_suggestions(catalog):
     payload = message_payload(command)
     assert payload["status"] == "no_results"
     assert isinstance(payload["message"], str) and payload["message"]
-    assert 1 <= len(payload["suggestions"]) <= 5
-    assert set(payload["suggestions"]) <= set(catalog.categories())
+    assert payload["suggestions"] == sorted(catalog.categories())  # all ten real names
+    assert len(payload["suggestions"]) == 10
+    assert "category_note" not in payload
     assert set(command.update) == {"messages"}
+
+
+@pytest.mark.parametrize("category", ["", " ", None])
+async def test_blank_category_searches_every_category(catalog, category):
+    stub = StubSearch("needs_clarification", [("P-0001", 0.5), ("P-0002", 0.45)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"], {"query": "bolt", "category": category}))
+
+    assert stub.calls[0][:2] == ("bolt", None)
+    assert payload["status"] == "needs_clarification" and "category_note" not in payload
+
+
+@pytest.mark.parametrize("status", ["needs_clarification", "no_results"])
+@pytest.mark.parametrize("category", ["all", "Bolts", "Electricalz"])
+async def test_unknown_category_searches_every_category_with_a_note(catalog, category, status):
+    stub = StubSearch(status, [] if status == "no_results" else [("P-0001", 0.5), ("P-0002", 0.45)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"],
+                                        {"query": "hex bolt m12", "category": category}))
+
+    assert stub.calls[0][:2] == ("hex bolt m12", None)
+    assert payload["status"] == status
+    assert payload["category_note"] == f"No category named '{category}'; searched all categories."
+    if status == "no_results":
+        assert "in category" not in payload["message"]  # it was not searched in that category
+
+
+async def test_known_category_is_passed_on_without_a_note(catalog):
+    stub = StubSearch("needs_clarification", [("P-0032", 0.5), ("P-0033", 0.45)])
+    payload = message_payload(await run(tools(catalog, stub)["search_products"],
+                                        {"query": "led panel", "category": " electrical "}))
+
+    assert stub.calls[0][:2] == ("led panel", "electrical")
+    assert "category_note" not in payload
+
+
+async def test_no_results_worst_case_keeps_all_ten_suggestions_and_the_note(catalog):
+    command = await run(tools(catalog, StubSearch("no_results"))["search_products"],
+                        {"query": "q" * 5000, "category": "c" * 5000})
+
+    payload = message_payload(command)
+    assert payload["suggestions"] == sorted(catalog.categories())
+    assert payload["category_note"].startswith("No category named 'ccc") and len(payload["category_note"]) < 120
+
+
+async def test_clarification_worst_case_with_both_notes_keeps_five_choices(catalog):
+    longest = sorted(catalog.all(), key=lambda row: len(json.dumps(choice_row(row))), reverse=True)[:5]
+    stub = StubSearch("needs_clarification", [(row["id"], 0.123456789) for row in longest])
+    command = await run(
+        tools(catalog, stub)["search_products"],
+        {"query": "x" * 5000, "quantity": "5" * 3000, "category": "c" * 5000},
+    )
+
+    payload = message_payload(command)
+    assert len(payload["choices"]) == 5
+    assert "not remembered" in payload["quantity_note"] and "searched all categories" in payload["category_note"]
 
 
 async def test_search_is_a_coroutine_function(catalog):
@@ -412,6 +467,34 @@ async def test_add_clears_pending_entries_that_offered_the_added_product(catalog
 
     assert command.update["pending"] == {"bolt": None}
     assert merge_pending(pending, command.update["pending"]) == {"valve": pending["valve"]}
+
+
+OVERLAPPING_PENDING = {  # "add 5 hex bolt m12 and 3 hex bolt hd": both offer P-0002
+    "hex bolt m12": {"quantity": 5, "choices": ["P-0001", "P-0002"]},
+    "hex bolt hd": {"quantity": 3, "choices": ["P-0002", "P-0003"]},
+    "valve": {"quantity": 1, "choices": ["P-0061"]},
+}
+
+
+@pytest.mark.parametrize(
+    ("items", "cleared"),
+    [
+        ([("P-0002", 5)], ["hex bolt m12"]),  # the entry whose quantity matches
+        ([("P-0002", 3)], ["hex bolt hd"]),
+        ([("P-0002", 7)], ["hex bolt m12"]),  # no quantity matches: the oldest entry
+        ([("P-0002", 3), ("P-0002", 5)], ["hex bolt hd", "hex bolt m12"]),  # one entry per added line
+        ([("P-0002", 3), ("P-0002", 3)], ["hex bolt hd", "hex bolt m12"]),
+    ],
+)
+async def test_each_added_line_clears_at_most_one_overlapping_pending_entry(catalog, items, cleared):
+    command = await run(
+        tools(catalog)["add_to_shortlist"],
+        add_args([{"product_id": pid, "quantity": qty} for pid, qty in items], pending=OVERLAPPING_PENDING),
+    )
+
+    assert command.update["pending"] == {key: None for key in cleared}
+    left = merge_pending(OVERLAPPING_PENDING, command.update["pending"])
+    assert set(left) == set(OVERLAPPING_PENDING) - set(cleared)  # the other item keeps its quantity
 
 
 async def test_duplicate_ids_in_one_batch_sum(catalog):

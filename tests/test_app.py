@@ -205,8 +205,9 @@ def test_clarification_buttons_send_an_ordinary_message_and_the_shortlist_update
     assert not at.exception
 
     human = [m for m in model.seen[-1] if isinstance(m, HumanMessage)]
-    assert [m.content for m in human] == ["add 5 hex bolt m12", "I choose P-0002"]
-    assert chat(at)[-2:] == [("user", "I choose P-0002"), ("assistant", "Added 5 x Hex Bolt M12 x 50mm HD.")]
+    assert [m.content for m in human] == ["add 5 hex bolt m12", 'I choose P-0002 for "hex bolt m12"']
+    assert chat(at)[-2:] == [("user", 'I choose P-0002 for "hex bolt m12"'),
+                             ("assistant", "Added 5 x Hex Bolt M12 x 50mm HD.")]
     assert len(at.main.button) == 0  # the earlier turn's choices are no longer clickable
     rows, text = shortlist_panel(at)
     assert rows == [{"id": "P-0002", "name": "Hex Bolt M12 x 50mm HD", "quantity": 5,
@@ -288,7 +289,9 @@ def test_two_clarifications_in_one_turn_get_one_group_each(scripted):
     at.main.button[3].click().run()  # P-0001 in the second group
     assert not at.exception
 
-    assert isinstance(model.seen[-1][-1], HumanMessage) and model.seen[-1][-1].content == "I choose P-0001"
+    # the click says which item it answers: P-0001 is offered in both groups
+    assert isinstance(model.seen[-1][-1], HumanMessage)
+    assert model.seen[-1][-1].content == 'I choose P-0001 for "hex bolt m10"'
     assert chat(at)[-1] == ("assistant", "Noted.")
     assert len(at.main.button) == 0
 

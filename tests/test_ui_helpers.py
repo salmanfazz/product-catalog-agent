@@ -9,6 +9,7 @@ from langchain.messages import AIMessage, HumanMessage, ToolMessage
 from agent_app.state import shortlist_totals
 from agent_app.ui_helpers import (
     choice_label,
+    choice_message,
     choices_from_tool_message,
     clarification_groups,
     shortlist_rows,
@@ -86,8 +87,8 @@ def test_clarification_groups_one_per_clarification_headed_by_its_query():
     ]
 
     assert clarification_groups(turn) == [
-        {"heading": 'Choices for "hex bolt m8"', "choices": CHOICES},
-        {"heading": 'Choices for "wrench"', "choices": CHOICES[::-1]},
+        {"heading": 'Choices for "hex bolt m8"', "query": "hex bolt m8", "choices": CHOICES},
+        {"heading": 'Choices for "wrench"', "query": "wrench", "choices": CHOICES[::-1]},
     ]
 
 
@@ -95,7 +96,14 @@ def test_clarification_group_without_a_matching_call_is_headed_by_the_question()
     turn = [ToolMessage(clarification(question="Which bolt?"), tool_call_id="unknown"),
             ToolMessage(clarification(question=None), tool_call_id="also-unknown")]
 
-    assert [group["heading"] for group in clarification_groups(turn)] == ["Which bolt?", "Which one did you mean?"]
+    groups = clarification_groups(turn)
+    assert [group["heading"] for group in groups] == ["Which bolt?", "Which one did you mean?"]
+    assert [group["query"] for group in groups] == [None, None]
+
+
+def test_choice_message_names_the_query_when_it_is_known():
+    assert choice_message("P-0002", "hex bolt hd") == 'I choose P-0002 for "hex bolt hd"'
+    assert choice_message("P-0002", None) == "I choose P-0002"
 
 
 def test_no_clarification_groups_in_a_turn_without_one():

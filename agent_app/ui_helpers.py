@@ -1,7 +1,8 @@
 """Pure helpers for the Streamlit UI (`app.py`): no Streamlit import, no I/O.
 
-`choices_from_tool_message` reads the clarification choices out of a `search_products` result and
-`clarification_groups` collects them for every clarification in a turn;
+`choices_from_tool_message` reads the clarification choices out of a `search_products` result,
+`clarification_groups` collects them (with the query each answers) for every clarification in a
+turn, and `choice_message` is the text a click on a choice sends;
 `shortlist_rows` and `shortlist_totals_text` format the agent's shortlist state for the side panel.
 The totals come from `shortlist_totals`, the same function `get_shortlist` uses.
 """
@@ -33,10 +34,11 @@ def choices_from_tool_message(content: str) -> list[dict]:
 
 
 def clarification_groups(messages: list[Any]) -> list[dict]:
-    """Every clarification among one turn's messages, in order: [{"heading", "choices"}].
+    """Every clarification among one turn's messages, in order: [{"heading", "query", "choices"}].
 
-    The heading names the query of the `search_products` call the result answers (matched by
-    tool call id); without a match it is the tool's own question.
+    `query` is the query of the `search_products` call the result answers (matched by tool call
+    id), or None without a match. The heading names that query; without one it is the tool's own
+    question.
     """
     queries = {}
     for message in messages:
@@ -56,8 +58,13 @@ def clarification_groups(messages: list[Any]) -> list[dict]:
             heading = f'Choices for "{query}"'
         else:  # the content is a JSON object here: it had choices
             heading = json.loads(message.content).get("question") or "Which one did you mean?"
-        groups.append({"heading": heading, "choices": choices})
+        groups.append({"heading": heading, "query": query or None, "choices": choices})
     return groups
+
+
+def choice_message(product_id: str, query: str | None) -> str:
+    """What a click on a choice sends: it names the query, since two items may offer one product."""
+    return f'I choose {product_id} for "{query}"' if query else f"I choose {product_id}"
 
 
 def choice_label(choice: dict) -> str:
