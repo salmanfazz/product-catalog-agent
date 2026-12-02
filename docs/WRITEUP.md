@@ -6,7 +6,7 @@ TO FILL after the live run: model used and demo date. Not yet run against a real
 
 I gave meaning and words equal weight (0.5 each), so that neither signal can win alone and both get the same say. In an early test, words alone found 10 of 20, meaning alone 16, and the two together 17, so the balance worked better than either extreme. I did not test other splits, so I can't claim 0.5 is the best one.
 
-The floor (0.55) and the margin (0.10) were my starting values. I kept them, because I used my one tuning change on the exact-match rule instead. Looking at the results afterwards, they behave sensibly: one signal alone can reach only 0.385, below the floor, so a product is never auto-selected on one signal; and the margin sits between the near-ties the agent asked about (leads of 0.02 to 0.04) and the picks it made correctly (leads of 0.13 and more). They also have a weak spot: "TORQMAX" is asked about by only 0.001, and "torq max" is picked wrongly.
+The floor (0.55) and the margin (0.10) were my starting values. I kept them, because I used my one tuning change on the exact-match rule instead. Looking at the results afterwards, they behave sensibly: meaning alone or words alone can reach only 0.385, below the floor, so neither is enough by itself; the one exception is an exact product code, which reaches 0.538 and is meant to be nearly enough alone; and the margin sits between the near-ties the agent asked about (leads of 0.02 to 0.04) and the picks it made correctly (leads of 0.13 and more). They also have a weak spot: "TORQMAX" is asked about by only 0.001, and "torq max" is picked wrongly.
 
 The trade-off is asking over guessing, deliberately: a wrong item in a purchase shortlist is worse than an extra question. Of the 20 eval queries, 7 are auto-selected (all correct), 1 finds nothing and 12 are asked, each with the expected product among the choices.
 
@@ -16,11 +16,11 @@ Other failures are misses or wrong questions, not wrong selections: the eval's `
 
 ## b. What you verified about CatalogService before building on it, and how. If you found something wrong with it, say what, and how you found it.
 
-I read the code, ran queries and scanned all 63 rows; each finding is pinned by a test (`tests/test_catalog_service_audit.py`, `docs/service-audit.md`). Wrong:
-- `search()` ignores `category`: "cable" returns the same rows (all 13 hits at `limit=50`) with category "Fasteners" or a nonexistent one; legacy paging mishandles unaligned offsets and repeats the last page past the end. Read the code, then ran queries.
-- Returned rows are the service's own dicts, so mutating one changes later results. Ran a mutation.
-- `search_async` runs the synchronous search on the event loop. Read the code.
-- In the data (scanned): P-0061 alone exceeds 2,000 characters; `Electrical` and `Electricals` as two categories; codes equal except for case (P-0030, P-0031); near-duplicate breakers P-0023 and P-0024 whose codes differ only by en dashes, so P-0024's cannot be typed on a normal keyboard.
+I read the code, ran queries, scanned all 63 rows; each finding is pinned by a test (`docs/service-audit.md`). Wrong:
+- `search()` ignores `category`: "cable" returns the same rows (all 13 hits at `limit=50`) with "Fasteners" or a nonexistent category; legacy paging mishandles unaligned offsets and repeats the last page past the end. Read the code; ran queries.
+- Returned rows are the service's own dicts: mutating one changes later results. Ran a mutation.
+- `search_async` blocks the event loop. Read the code.
+- In the data (scanned): P-0061 alone exceeds 2,000 characters; `Electrical` and `Electricals` as two categories; codes equal except for case (P-0030, P-0031); near-duplicate breakers P-0023 and P-0024 whose codes differ only by en dashes; P-0055's name and code swapped (name `WD-40/400ML`).
 
 ## c. Your eval numbers — before and after, with the failing query names.
 
@@ -56,5 +56,5 @@ Alternatives: checking added ids against this conversation's searches; typo and 
 
 ## Other choices worth knowing
 
-- `selected_product` has a last-write-wins reducer, so parallel searches do not fail; the extra field `pending` keeps the quantity during a clarification.
+- `selected_product` is last-write-wins for parallel searches; an extra field, `pending`, keeps quantities during clarifications.
 - Fitting 2,000 characters cuts descriptions first, then other long strings, then trailing list items, never the five choices: the agent acts on ids, prices, units and stock.
