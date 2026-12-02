@@ -57,4 +57,4 @@ Alternatives: checking added ids against this conversation's searches; typo and 
 ## Other choices worth knowing
 
 - `selected_product` is last-write-wins for parallel searches; an extra field, `pending`, keeps quantities during clarifications.
-- Fitting 2,000 characters cuts descriptions first, then other long strings, then trailing list items, never the five choices: the agent acts on ids, prices, units and stock.
+- Fitting 2,000 characters cuts descriptions first, then other long strings, then trailing list items, never the five choices: each keeps id, code, name, price, currency and unit.
