@@ -159,8 +159,7 @@ async def test_middleware_injects_shortlist_and_pending_into_system_message(cata
     assert "P-0004" in third  # the shortlist is still shown
 
 
-SHORTLIST_NOW = ("Shortlist as it is now, including anything added by tool calls earlier in this turn "
-                 "(each qty is the final total, not to be added to again):")
+SHORTLIST_NOW = "Shortlist now (already includes every add made so far, this turn included; qty is each line's current total):"
 
 
 async def test_context_block_says_the_shortlist_is_current_after_an_add_in_the_same_turn(catalog):

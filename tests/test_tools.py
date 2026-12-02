@@ -157,7 +157,9 @@ async def test_search_with_invalid_quantity_does_not_set_pending(catalog, quanti
     payload = message_payload(command)
     assert payload["status"] == "needs_clarification"
     assert "pending" not in command.update
-    assert "not remembered" in payload["quantity_note"] and "1 to 10,000" in payload["quantity_note"]
+    assert "not valid" in payload["quantity_note"] and "not kept" in payload["quantity_note"]
+    assert "1 to 10,000" in payload["quantity_note"]
+    assert "after the user picks" not in payload["quantity_note"]  # the prompt decides when to ask
 
 
 async def test_clarification_has_no_quantity_note_when_quantity_is_valid_or_absent(catalog):
@@ -182,7 +184,7 @@ async def test_clarification_worst_case_with_quantity_note_keeps_five_choices(ca
 
     payload = message_payload(command)
     assert len(payload["choices"]) == 5
-    assert "not remembered" in payload["quantity_note"]
+    assert "not kept" in payload["quantity_note"]
     assert "5" * 50 not in json.dumps(payload)  # the bad value itself is not echoed
 
 
@@ -249,7 +251,7 @@ async def test_clarification_worst_case_with_both_notes_keeps_five_choices(catal
 
     payload = message_payload(command)
     assert len(payload["choices"]) == 5
-    assert "not remembered" in payload["quantity_note"] and "searched all categories" in payload["category_note"]
+    assert "not kept" in payload["quantity_note"] and "searched all categories" in payload["category_note"]
 
 
 async def test_search_is_a_coroutine_function(catalog):
@@ -630,6 +632,8 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
         # the model passes the user's quantity on; the tool, not the caller, reports a bad one
         assert "exactly as the user gave it" in quantity["description"]
         assert "do not reject it yourself" in quantity["description"]
+    # true for search_products too, where only a clarification reports the value
+    assert "an invalid value is reported by the tools" in props["search_products"]["quantity"]["description"]
     for each in by_name.values():
         assert each.description and "\n    " not in each.description
 

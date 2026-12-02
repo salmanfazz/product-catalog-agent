@@ -31,14 +31,13 @@ Quantity = Annotated[
     Any,
     WithJsonSchema({"type": "integer", "minimum": 1, "maximum": MAX_QUANTITY}),
     Field(description="Number of units, exactly as the user gave it. Valid: a whole number from 1 to 10,000; "
-                      "the tool reports any other value, so do not reject it yourself."),
+                      "an invalid value is reported by the tools, so do not reject it yourself."),
 ]
 
 _UNKNOWN_ID = "unknown_id: no product has that id; use search_products to find it."
 _BAD_QUANTITY = "invalid_quantity: quantity must be a whole number from 1 to 10,000."
 _QUANTITY_NOT_REMEMBERED = (
-    "The quantity given was not remembered: it must be a whole number from 1 to 10,000. "
-    "Ask for it again after the user picks."
+    "The quantity given was not valid (it must be a whole number from 1 to 10,000) and was not kept."
 )
 
 
