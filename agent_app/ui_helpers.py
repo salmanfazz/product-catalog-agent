@@ -4,7 +4,8 @@
 `clarification_groups` collects them (with the query each answers) for every clarification in a
 turn, and `choice_message` is the text a click on a choice sends;
 `shortlist_rows` and `shortlist_totals_text` format the agent's shortlist state for the side panel;
-`catalog_rows` and `catalog_categories` build the read-only catalog browser.
+`catalog_rows` and `catalog_categories` build the read-only catalog browser;
+`reply_markdown` prepares a chat message for display.
 The totals come from `shortlist_totals`, the same function `get_shortlist` uses.
 """
 from __future__ import annotations
@@ -17,6 +18,16 @@ from agent_app.state import shortlist_totals
 UNAVAILABLE = "unavailable"
 EMPTY_SHORTLIST = "Shortlist is empty"
 ALL_CATEGORIES = "All categories"
+
+
+def reply_markdown(text: str) -> str:
+    """`text` ready for a markdown widget: every line break is kept and "$" is shown literally.
+
+    Markdown joins lines separated by a single line break, so a reply that puts one category per
+    line without bullet marks would be shown as one run of text; two trailing spaces keep the break.
+    A "$" would otherwise start a formula.
+    """
+    return text.replace("$", "\\$").replace("\n", "  \n")
 
 
 def choices_from_tool_message(content: str) -> list[dict]:

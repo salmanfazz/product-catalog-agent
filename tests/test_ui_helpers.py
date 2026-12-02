@@ -16,6 +16,7 @@ from agent_app.ui_helpers import (
     choice_message,
     choices_from_tool_message,
     clarification_groups,
+    reply_markdown,
     shortlist_rows,
     shortlist_totals_text,
 )
@@ -239,3 +240,20 @@ def test_catalog_categories_are_the_sorted_real_names():
     assert catalog_categories([product("P-1", category="B"), product("P-2", category="A"),
                                product("P-3", category="B")]) == ["A", "B"]
     assert catalog_categories([]) == []
+
+
+def test_reply_markdown_keeps_one_item_per_line():
+    text = "The catalog categories are:\nFasteners\nHand Tools\nPlumbing"
+    # A single line break is otherwise joined into one run of text by markdown.
+    assert reply_markdown(text) == "The catalog categories are:  \nFasteners  \nHand Tools  \nPlumbing"
+
+
+def test_reply_markdown_leaves_bullets_and_paragraphs_readable():
+    text = "Categories:\n\n- Fasteners\n- Hand Tools"
+    shown = reply_markdown(text)
+    assert [line.rstrip() for line in shown.split("\n")] == ["Categories:", "", "- Fasteners", "- Hand Tools"]
+
+
+def test_reply_markdown_shows_a_dollar_sign_literally():
+    assert reply_markdown("costs $5") == "costs \\$5"
+    assert reply_markdown("no change here") == "no change here"

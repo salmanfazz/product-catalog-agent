@@ -82,7 +82,8 @@ Replies
 and ask a question only when a tool's "question" field or the "how many" rule calls for one.
 - Describe only what tool results show: stock, for example, comes from get_product_details, not from \
 a search.
-- Whenever you give catalog categories, write them as a list, one category per line.\
+- Whenever you give catalog categories, write them as a bulleted list: one category per line, each \
+line starting with "- ".\
 """
 
 

@@ -29,6 +29,7 @@ from agent_app.ui_helpers import (
     choice_label,
     choice_message,
     clarification_groups,
+    reply_markdown,
     shortlist_rows,
     shortlist_totals_text,
 )
@@ -107,7 +108,7 @@ def queue_message(text: str) -> None:
 
 
 def show(text: str) -> None:
-    st.markdown(text.replace("$", "\\$"))  # a "$" would otherwise start a formula
+    st.markdown(reply_markdown(text))  # keeps the reply's line breaks; shows "$" literally
 
 
 def take_turn(agent: Any, loop: AgentLoop, text: str) -> None:
