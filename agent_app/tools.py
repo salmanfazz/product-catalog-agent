@@ -26,10 +26,11 @@ MAX_CHOICES = 5
 
 # Quantities are typed `Any` so that "5", 2.5, True, 0 reach `valid_quantity` unchanged and come
 # back as a per-item status (a plain `int` would coerce "5" -> 5 and True -> 1, and reject 2.5 for
-# the whole call). The model is still shown an integer from 1 to 10,000.
+# the whole call). The model is shown an integer with no bounds, so it sends 0 or 20,000 as the
+# user gave it; the valid range is in the description and the tool reports anything outside it.
 Quantity = Annotated[
     Any,
-    WithJsonSchema({"type": "integer", "minimum": 1, "maximum": MAX_QUANTITY}),
+    WithJsonSchema({"type": "integer"}),
     Field(description="Number of units, exactly as the user gave it. Valid: a whole number from 1 to 10,000; "
                       "an invalid value is reported by the tools, so do not reject it yourself."),
 ]

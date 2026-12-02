@@ -695,7 +695,8 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
     assert all("default" not in field for field in item["properties"].values())
     item_quantity = item["properties"]["quantity"]
     for quantity in (props["search_products"]["quantity"], item_quantity):
-        assert (quantity["type"], quantity["minimum"], quantity["maximum"]) == ("integer", 1, 10_000)
+        # no numeric bounds: the model must send 0 or 20,000 as given and let the tool report it
+        assert quantity["type"] == "integer" and "minimum" not in quantity and "maximum" not in quantity
         assert "1 to 10,000" in quantity["description"]
         # the model passes the user's quantity on; the tool, not the caller, reports a bad one
         assert "exactly as the user gave it" in quantity["description"]

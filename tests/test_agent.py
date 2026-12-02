@@ -309,6 +309,28 @@ async def test_live_batch_adds_resolved_items_at_once_and_lets_the_tool_judge_qu
     assert "P-0001 | Hex Bolt M12 x 50mm | qty 5" in reply_context and "P-0041 | Measuring Tape 5m | qty 3" in reply_context
 
 
+async def test_batch_with_quantity_0_searches_normally_and_the_add_reports_invalid_quantity(catalog):
+    # the live batch skipped the zero-quantity item; the tools must take 0 like any other value
+    search = QuerySearch({"steel toe boots size 7": selected("P-0053"), "mcb": ambiguous("P-0023", "P-0025")})
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "steel toe boots size 7", "quantity": 0}, "s1"),
+              ("search_products", {"query": "mcb", "quantity": 0}, "s2")),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0053", "quantity": 0}]}, "a1")),
+        AIMessage("Nothing was added: quantity 0 is not valid. Which mcb did you mean?"),
+    ])
+    agent = build_agent(model, catalog=catalog, search=search)
+
+    result = await agent.ainvoke({"messages": [HumanMessage("add 0 of steel toe boots size 7 and 0 mcb")]})
+
+    boots, mcb = (json.loads(m.content) for m in tool_messages(model.seen[1]))
+    assert boots["status"] == "selected" and boots["product"]["id"] == "P-0053"
+    assert mcb["status"] == "needs_clarification" and "not valid" in mcb["quantity_note"]
+    assert "not kept" in mcb["quantity_note"]
+    added = json.loads(tool_messages(model.seen[2])[-1].content)
+    assert [row["status"] for row in added["items"]] == ["invalid_quantity"]
+    assert result["shortlist"] == [] and result["pending"] == {}
+
+
 async def test_single_item_add_end_to_end(catalog):
     model = ScriptedChatModel([
         calls(("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1")),
