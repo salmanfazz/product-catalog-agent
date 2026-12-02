@@ -66,7 +66,8 @@ def context_block(state: dict) -> str:
         lines.append("Pending: none")
     shortlist = state.get("shortlist") or []
     if shortlist:
-        lines.append("Shortlist:")
+        lines.append("Shortlist as it is now, including anything added by tool calls earlier in this turn "
+                     "(each qty is the final total, not to be added to again):")
         for line in shortlist:
             line = line if isinstance(line, dict) else {}
             lines.append(f"- {line.get('product_id')} | {_short(line.get('name') or '')} | qty {line.get('quantity')}")

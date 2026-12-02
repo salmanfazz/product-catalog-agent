@@ -159,6 +159,26 @@ async def test_middleware_injects_shortlist_and_pending_into_system_message(cata
     assert "P-0004" in third  # the shortlist is still shown
 
 
+SHORTLIST_NOW = ("Shortlist as it is now, including anything added by tool calls earlier in this turn "
+                 "(each qty is the final total, not to be added to again):")
+
+
+async def test_context_block_says_the_shortlist_is_current_after_an_add_in_the_same_turn(catalog):
+    # the live run: after "add 2 of steel toe boots size 7" the reply said "now 4 pairs"
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "steel toe boots size 7", "quantity": 2}, "s1")),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0053", "quantity": 2}]}, "a1")),
+        AIMessage("Added 2 x Safety Boots Size 7."),
+    ])
+    agent = build_agent(model, catalog=catalog, search=QuerySearch({"steel toe boots size 7": selected("P-0053")}))
+
+    await agent.ainvoke({"messages": [HumanMessage("add 2 of steel toe boots size 7")]})
+
+    before, _, after = (system_text(seen)[len(SYSTEM_PROMPT):] for seen in model.seen)
+    assert "Shortlist: empty" in before
+    assert f"{SHORTLIST_NOW}\n- P-0053 | Safety Boots Size 7 | qty 2" in after
+
+
 async def test_system_prompt_reaches_model_with_context_block_and_base_intact(catalog):
     model = ScriptedChatModel([AIMessage("hello")])
     agent = build_agent(model, catalog=catalog, search=QuerySearch({}))
