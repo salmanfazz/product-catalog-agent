@@ -4,7 +4,7 @@
 
 - raw:     CatalogService.search as shipped (default arguments): the starter kit's keyword
            ranking, the reference 10/20. It makes no decisions, so it has no outcomes.
-- untuned: HybridSearch with the SearchConfig values Task 4 shipped, written out here.
+- untuned: HybridSearch with the SearchConfig values from before the tuning change, written out here.
 - tuned:   untuned plus exactly one change (see docs/eval-notes.md).
 
 The configs are spelled out rather than taken from the SearchConfig defaults, so each run

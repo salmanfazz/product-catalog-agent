@@ -1,7 +1,7 @@
 """Tests for hybrid search (keyword + embeddings) and the select / clarify / no-results decision.
 
 Fast tests use `FakeEmbedder` and never load the real model. Every test of `decide` passes an
-explicit `SearchConfig`, so changing the defaults (Task 5) cannot break them. The exceptions are
+explicit `SearchConfig`, so changing the defaults cannot break them. The exceptions are
 deliberate: `test_shipped_defaults_are_the_tuned_config` and the slow real-model tests
 (`real_search`) check the shipped `SearchConfig()` defaults.
 """
@@ -257,7 +257,7 @@ def test_decision_hits_capped_at_top_k():
 
 
 def test_shipped_defaults_are_the_tuned_config():
-    # docs/eval-notes.md, "Shipped config": the untuned (Task 4) values plus exact_code_only=True.
+    # docs/eval-notes.md, "Shipped config": the untuned values plus exact_code_only=True.
     assert SearchConfig() == SearchConfig(
         w_sem=0.5, w_kw=0.5, exact_bonus=0.2, both_bonus=0.1, both_threshold=0.3,
         floor=0.55, margin=0.10, min_sem=0.30, top_k=5, exact_code_only=True,

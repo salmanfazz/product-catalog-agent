@@ -194,7 +194,8 @@ def main(
     """
     parser = argparse.ArgumentParser(prog="agent_app.cli", description="Chat with the product catalog agent.")
     parser.add_argument("--transcript", metavar="PATH", help="append the conversation to this markdown file")
-    parser.add_argument("--trace", action="store_true", help="also show each tool call and result status")
+    parser.add_argument("--trace", action="store_true",
+                        help="also show each tool call and each result's status (or its start, when it has none)")
     args = parser.parse_args(argv)
 
     try:

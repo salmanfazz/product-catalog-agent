@@ -35,7 +35,7 @@ Then edit `.env`:
 .venv/bin/python -m agent_app.cli --trace --transcript chat.md
 ```
 
-- `--trace` also prints each tool call and its result status.
+- `--trace` also prints each tool call and, for each result, its status, or its first 80 characters when it has no status (successful `add_to_shortlist`, `get_shortlist` and `get_product_details` results).
 - `--transcript PATH` appends the conversation, with every tool call and result, to a markdown file.
 - Type `quit` or `exit` (or press Ctrl-C or Ctrl-D) to leave.
 
@@ -83,6 +83,8 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | `app.py` | the Streamlit UI: chat panel, clarification buttons and the shortlist side panel |
 | `agent_app/ui_helpers.py` | pure helpers for the UI: clarification choices from a tool result, shortlist rows and the totals line |
 | `agent_app/evaluation.py` | the eval's scoring (top-1, top-5, decision outcomes), used by `eval/run_eval.py` |
+
+The agent is driven with `ainvoke` only: its two middlewares are async, so a sync `invoke` raises. The genuinely async tool is `search_products`, a coroutine that awaits the search in a worker thread (`asyncio.to_thread`) so the event loop is not blocked while it embeds the query.
 
 `catalog/` and `data/` are the starter kit, unchanged.
 

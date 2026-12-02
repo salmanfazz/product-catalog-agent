@@ -2,13 +2,13 @@
 
 Scope: `catalog/service.py` and `data/products.json` as shipped (neither file was edited).
 All tests are in `tests/test_catalog_service_audit.py` and pin current behaviour, so a passing test means the fault is real.
-Run: `.venv/bin/pytest tests/test_catalog_service_audit.py -v` (25 passed).
+Run: `.venv/bin/pytest tests/test_catalog_service_audit.py -v` (26 passed).
 
 "Found by" is one of: read the code, ran a query, scanned the data.
 
 ## Service defects
 
-- **`category` is ignored by `search()`.** The method builds a filtered `rows` list, logs its length, then searches `self._index.lookup(query)` over the whole catalog. `search("cable", category="Fasteners")` and `search("cable", category="No Such Category")` both return the same 13 rows as `search("cable")`. Test: `test_category_filter_is_ignored`. Found by: read the code, confirmed by running queries.
+- **`category` is ignored by `search()`.** The method builds a filtered `rows` list, logs its length, then searches `self._index.lookup(query)` over the whole catalog. `search("cable", category="Fasteners", limit=50)` and `search("cable", category="No Such Category", limit=50)` both return the same 13 rows as `search("cable", limit=50)`; at the default `limit=10` all three return the same first 10. Test: `test_category_filter_is_ignored`. Found by: read the code, confirmed by running queries.
 - **`page_mode="legacy"` drops unaligned offsets.** The page is `offset // limit`, so with 5 "bolt" hits and `limit=3`, `offset=1` and `offset=2` both return page 0 (`P-0001, P-0002, P-0003`), the same as `offset=0`. Aligned offsets (0, 3) match strict mode. Tests: `test_legacy_paging_drops_unaligned_offset`, `test_legacy_paging_aligned_offsets_match_strict`. Found by: read the code, confirmed by running queries.
 - **`page_mode="legacy"` repeats the last page past the end.** The page index is clamped to the last page, so `offset=1000` returns `P-0007, P-0009` instead of `[]`; strict mode returns `[]`. Inference, not tested: a caller that pages until it gets an empty page would never stop. Test: `test_legacy_paging_past_end_repeats_last_page`. Found by: read the code, confirmed by running queries.
 - **Rows are shared mutable references.** `get_product`, `all_products` (a shallow list copy) and `search` return the very dict objects the service holds. Changing `get_product("P-0001")["price"]` changes what every later call returns. A fresh `CatalogService()` re-reads the file and is unaffected. Test: `test_rows_are_shared_references` (restores the value). Found by: read the code, confirmed by running a mutation.
@@ -22,6 +22,7 @@ Run: `.venv/bin/pytest tests/test_catalog_service_audit.py -v` (25 passed).
 - **Null stock on one row:** `P-0008`. `P-0028` has stock `0` (out of stock, a different state from unknown). Tests: `test_null_stock_ids`, `test_zero_stock_is_distinct_from_null_stock`. Found by: scanned the data.
 - **Two ids do not follow the `P-NNNN` pattern:** `0090012` (Copper Busbar 100A) and `0090013` (Weatherproof Enclosure IP65). Both have "Legacy catalogue row" descriptions, code prefix `LGC-`, and are the last two rows in the file. Test: `test_nonstandard_ids_exist`. Found by: scanned the data.
 - **`TORQMAX` is both a stub and a real product.** `P-0042` has name `TORQMAX`, code `HT-TQW-BRAND`, description "Brand listing carried over from the legacy catalogue. No specification recorded." `P-0043` has code `TORQMAX` and name "Torque Wrench 1/2 inch Drive 40-210Nm". Both are 265.0 MYR with stock 40. `search("torqmax")` returns both, stub first. Test: `test_torqmax_is_stub_vs_real`. Found by: scanned the data, confirmed by running a query.
+- **P-0055 has its name and code swapped.** Its name is `WD-40/400ML` (code-like) and its code is `Multi Purpose Lubricant Spray` (the product's name); it is the only code with a space inside it. The agent's search still finds it (`WD-40` selects it), since its keyword match covers name and code together, but anything that shows the name shows a code. Test: `test_p0055_name_and_code_are_swapped`. Found by: scanned the data.
 - **"10 categories" includes `Electrical` and `Electricals`.** These are one trade category spelt two ways: `Electrical` has `P-0030..P-0033` and `0090012`; `Electricals` has `P-0034..P-0036` and `0090013`. `list_categories()` returns 10 strings, but a filter on either one misses the other's rows. (This was not listed in the brief.) Tests: `test_ten_categories`, `test_electrical_and_electricals_are_distinct_categories`. Found by: scanned the data.
 - **Codes that collide when case is ignored.** `P-0030` has code `SW-2G-13A` and `P-0031` has `sw-2g-13a` (a different product: metal clad, 19.8 vs 14.5 MYR). Exact-match uniqueness holds, so `test_ids_and_codes_unique` passes, but a case-insensitive code lookup is ambiguous. Test: `test_codes_colliding_when_case_folded`. Found by: scanned the data.
 - **Two rows share the display name `Cable Gland PG16`.** `P-0017` (nylon, code `CBL-GLD-PG16`, 1.30) and `P-0018` (brass, code `CBL-GLD-PG16-BR`, 1.55). The name alone does not identify the product. Test: `test_duplicate_display_name`. Found by: scanned the data.
@@ -41,5 +42,5 @@ Scanned the data and pinned by test; no defect found.
 
 ## Not tested
 
-- Whether the unfiltered search ranking is good. That is a ranking-quality question for later tasks.
+- Whether the unfiltered search ranking is good. That is a ranking-quality question, answered by the eval (`docs/eval-notes.md`), not by this audit.
 - Negative `offset` and negative `limit` were probed once by hand (strict mode returned `[]` for `offset=-1, limit=3` and for `limit=-1`; legacy returned a page for `offset=-5`) but are not pinned by tests.

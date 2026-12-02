@@ -46,7 +46,7 @@
 | run | top-1 | top-5 | auto_correct | auto_wrong | clarified_expected_in_top5 | clarified_expected_missing | no_results |
 |---|---|---|---|---|---|---|---|
 | raw (`CatalogService.search`) | 10/20 | 12/20 | n/a | n/a | n/a | n/a | n/a |
-| untuned (Task 4 config) | 17/20 | 19/20 | 5 | 1 | 13 | 0 | 1 |
+| untuned (before the tuning change) | 17/20 | 19/20 | 5 | 1 | 13 | 0 | 1 |
 | tuned (untuned + `exact_code_only`) | 17/20 | 19/20 | 7 | 0 | 12 | 0 | 1 |
 
 `raw` makes no decisions, so it has no outcome counts.
@@ -223,8 +223,10 @@ auto_wrong 0, clarified_expected_in_top5 12, clarified_expected_missing 0, no_re
   gives `exact` to the whole CBL-PVC family. Order within the family does not change, but the
   scores are lower. That pushes the family toward clarification, which seems right for a
   partial code.
-- **Duplicate codes still tie.** P-0030 and P-0031 share the code `SW-2G-13A`, so a query for
-  that code still gives both `exact`. They tie, and the query is clarified, both before and after.
+- **Duplicate codes still both get the bonus.** P-0030 and P-0031 share the code `SW-2G-13A`, so a
+  query for that code still gives both `exact`. Their scores stay within 0.01 of each other
+  (measured later: 0.768 and 0.759 under both configs), and the query is clarified, both before
+  and after.
 
 **Considered on paper, not run.**
 - **Raise `margin` until TORQMAX clarifies.** Its lead is 0.252, so the margin would have to
@@ -325,3 +327,28 @@ Accepted costs:
 - The ranking is wrong anyway: P-0007 is not in the top 5. The change cannot affect a kw-0
   query, and the slow test still lists `dynabolt` as the known collision with the off-catalog
   queries.
+
+## Known wrong auto-select outside the eval set
+
+Found after the eval, with the shipped config and the real model; none of these is among the 20
+queries, and nothing was changed for them.
+
+- **`torq max` (with a space) auto-selects the wrong product: P-0042, the empty brand stub,**
+  instead of the torque wrench P-0043.
+  - `torq` and `max` are both substrings of "TORQMAX", the stub's name and the wrench's code, so
+    both products get kw 1. Neither gets `exact`, since the query is no product's code.
+  - The stub's sem is higher (0.487 against 0.101), so it scores 0.649 against 0.424: a lead of
+    0.225, well over the 0.10 margin.
+  - `TORQMAX` itself is clarified (lead 0.0987, above), and `torqmax wrench` selects P-0043
+    correctly (0.642 against the stub's 0.503, lead 0.139).
+- **A code typed without its dashes finds nothing.** `FSTHBM12X50` (P-0001's code) returns
+  `no_results`: it matches no keyword, and its best sem is 0.283 (P-0001), under `min_sem` 0.30.
+  `FST-HB-M12X50` and `fst-hb-m12x50` select P-0001. There is no tolerance for typos or missing
+  separators.
+- **Single typos in ordinary words did better**, through the semantic score, in the three tried:
+  `tape mesure 5m` selects P-0041 (Measuring Tape 5m), `led panle 18w` selects P-0032 (LED Panel
+  Light 18W), and `angle grindr` asks with P-0045 (Angle Grinder 4 inch) first.
+
+These are pinned as known results, not as desired behaviour, by the slow tests
+`test_known_wrong_auto_select_torq_max`, `test_known_miss_code_typed_without_dashes` and
+`test_single_typos_in_ordinary_words_still_rank_the_product_first` in `tests/test_search.py`.

@@ -3,7 +3,7 @@
 Scoring, per product (all parts in 0..1):
 - kw    = fraction of query tokens that are substrings of normalise(name + " " + code)
 - exact = normalise(query) equals normalise(code) (the default, `exact_code_only=True`); with
-          `exact_code_only=False` (Task 4's rule) also when it is a substring of
+          `exact_code_only=False` (the rule before the tuning change) also when it is a substring of
           normalise(name + " " + code). Why: docs/eval-notes.md, "The one tuning change".
 - sem   = cosine(query, name + category + description), clipped to 0..1
 - score = (w_sem*sem + w_kw*kw + exact_bonus*exact + both_bonus*[sem > t and kw > t])
