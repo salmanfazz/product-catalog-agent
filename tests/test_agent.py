@@ -351,6 +351,7 @@ async def test_details_after_a_pick_read_the_pending_entry_from_the_graph_state(
     picked = json.loads(tool_messages(model.seen[3])[-1].content)
     assert picked["note"].startswith('Quantity 2 is remembered for "mcb".')
     assert 'add_to_shortlist with P-0025, quantity 2 and for_query "mcb"' in picked["note"]
+    assert "Only if the user's message chose this product" in picked["note"]
     asked = json.loads(tool_messages(model.seen[5])[-1].content)
     assert asked["note"].startswith("No quantity is pending for this product.") and "for_query" not in asked["note"]
 

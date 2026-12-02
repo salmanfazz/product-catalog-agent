@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import json
 import threading
+import time
 
 import pytest
 from langchain.agents import create_agent
@@ -383,10 +384,11 @@ def assert_not_pending_note(note: str) -> None:
 
 def assert_pending_note(note: str, product_id: str, quantity: int, query: str) -> None:
     assert note.startswith(f'Quantity {quantity} is remembered for "{query}".')
-    # conditional: add only for a pick from that question; a look ends the reply
-    assert "If the user just picked this product from that question" in note
+    # conditional: add only for a pick from that question's choices; a question about it ends the reply
+    assert "Only if the user's message chose this product" in note
     assert f'add_to_shortlist with {product_id}, quantity {quantity} and for_query "{query}"' in note
-    assert "if they only asked about it, give the details and end the reply" in note
+    assert f'"what is {product_id}"' in note  # the example of a look, so a mention is not taken as a pick
+    assert "give the details and end the reply" in note
 
 
 def details_args(product_id: str, pending: dict | None = None, said: str | None = None) -> dict:
@@ -435,6 +437,17 @@ async def test_details_for_a_named_query_with_no_open_entry_get_the_not_pending_
     payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending, said)))
 
     assert_not_pending_note(payload["note"])
+
+
+async def test_an_unclosed_curly_quote_flood_is_parsed_quickly(catalog):
+    # a pathological message: "for \u201c" repeated to about 100 KB with no closing quote
+    pending = {"mcb": {"quantity": 2, "choices": ["P-0023", "P-0025"]}}
+    flood = "for \u201c" * 20_000
+    started = time.perf_counter()
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending, flood)))
+
+    assert time.perf_counter() - started < 2.0
+    assert_pending_note(payload["note"], "P-0025", 2, "mcb")  # no for "X" found: the old fallback
 
 
 async def test_a_bare_pick_after_one_clarification_still_gets_the_pending_note(catalog):

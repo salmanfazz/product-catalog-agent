@@ -170,7 +170,9 @@ def _last_user_text(state: dict) -> str:
     return ""
 
 
-_FOR_QUERY = re.compile(r'\bfor\s+["\u201c]([^"\u201d]*)["\u201d]', re.IGNORECASE)
+# Bounded, and no opening quote inside: linear even on a flood of unclosed quotes. A real query is
+# never longer than 200 characters.
+_FOR_QUERY = re.compile(r'\bfor\s+["\u201c]([^"\u201c\u201d]{0,200})["\u201d]', re.IGNORECASE)
 
 
 def _details_note(product_id: str, state: dict) -> str:
@@ -198,9 +200,10 @@ def _details_note(product_id: str, state: dict) -> str:
     query, entry = max(named, key=lambda pair: len(pair[0])) if named else offering[0]
     shown = _short_name(" ".join(query.split()))
     quantity = entry["quantity"]
-    return (f'Quantity {quantity} is remembered for "{shown}". If the user just picked this product from that '
-            f'question, call add_to_shortlist with {product_id}, quantity {quantity} and for_query "{shown}"; '
-            "if they only asked about it, give the details and end the reply.")
+    return (f'Quantity {quantity} is remembered for "{shown}". Only if the user\'s message chose this product '
+            f'from that question\'s choices (for example "the second one" or "I choose {product_id}"), call '
+            f'add_to_shortlist with {product_id}, quantity {quantity} and for_query "{shown}"; if it asked about '
+            f'the product (for example "what is {product_id}"), give the details and end the reply.')
 
 
 def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
