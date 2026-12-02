@@ -272,7 +272,11 @@ No other value or rule was tried against the real model. The full list of real-m
   gave a byte-identical file.
 - **The slow test suite** (`pytest -m slow`), several times, all after the single `tuned` run
   and the defaults flip. It calls `decide` with the shipped (tuned) config on the 20 eval
-  queries and the three off-catalog queries, as a pass/fail check. It changed nothing.
+  queries and the three off-catalog queries, as a pass/fail check, and (added later) pins the
+  known failures in the last section. It changed nothing.
+- **Read-only probes after the eval**, with `decide` and the shipped config unless noted:
+  queries outside the 20 such as `torq max`, `torqmax wrench`, `FSTHBM12X50`, the typo
+  queries and `a pizza`, and `SW-2G-13A` under both configs. Nothing was tuned on them.
 
 ## Shipped config
 

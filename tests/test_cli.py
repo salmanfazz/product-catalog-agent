@@ -108,6 +108,18 @@ async def test_run_turn_converts_model_exception_to_message(search, monkeypatch,
     assert "was kept" in message and "check the shortlist before repeating a request to add" in message
 
 
+async def test_empty_reply_after_an_add_says_the_add_was_kept(search):
+    replies = [tool_call("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5}]}, "a1"), AIMessage("")]
+    agent, _ = make_agent(replies, search)
+
+    reply = await cli.run_turn(agent, "t1", "add 5 of P-0001")
+
+    assert reply == cli.EMPTY_REPLY and "\n" not in reply
+    assert "was kept" in reply and "check the shortlist before repeating a request to add" in reply
+    state = (await agent.aget_state({"configurable": {"thread_id": "t1"}})).values
+    assert [(line["product_id"], line["quantity"]) for line in state["shortlist"]] == [("P-0001", 5)]
+
+
 async def test_run_turn_reports_a_runaway_turn_in_its_own_words(search):
     agent, _ = make_agent([tool_call("search_products", {"query": "x"}, f"s{i}") for i in range(40)], search)
 

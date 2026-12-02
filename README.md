@@ -55,7 +55,7 @@ A small Streamlit page over the same agent, with the same `.env` settings as the
 
 ```bash
 .venv/bin/pytest -m "not slow"   # fast suite: no model download, no network, no API key
-.venv/bin/pytest -m slow         # loads the embedding model and checks decisions on the eval queries
+.venv/bin/pytest -m slow         # loads the embedding model; checks decisions on the eval queries and pins known failures outside them
 ```
 
 ## Run the eval
@@ -77,7 +77,7 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | `agent_app/agent.py` | the system prompt and the `create_agent` wiring |
 | `agent_app/services.py` | `Catalog`, a copying and correctly filtering wrapper over `CatalogService`, and `fit`, the 2,000-character cap on tool results |
 | `agent_app/search.py` | hybrid scoring and the select / clarify / no-results decision |
-| `agent_app/middleware.py` | the model-call middleware that adds pending choices and the shortlist to the prompt, and the tool-call middleware that turns errors into short JSON and caps every tool message |
+| `agent_app/middleware.py` | the model-call middleware that adds pending choices and the shortlist to the prompt and gives any tool call left without a result an error result in what the model is sent, and the tool-call middleware that turns errors into short JSON and caps every tool message |
 | `agent_app/config.py` | builds the chat model from `.env` |
 | `agent_app/cli.py` | the terminal chat loop |
 | `app.py` | the Streamlit UI: chat panel, clarification buttons and the shortlist side panel |

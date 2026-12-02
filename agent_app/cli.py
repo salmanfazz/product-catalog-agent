@@ -26,7 +26,10 @@ from agent_app.config import ConfigError, make_model
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog
 
-EMPTY_REPLY = "The assistant returned an empty reply. Please try again."
+EMPTY_REPLY = (
+    "The assistant returned an empty reply. Anything done before it was kept, so check the shortlist "
+    "before repeating a request to add."
+)
 _KEPT = "Anything done before the error was kept, so check the shortlist before repeating a request to add."
 QUIT_WORDS = {"quit", "exit"}
 GREETING = "Product catalog assistant. Type a request, or 'quit' to leave (Ctrl-C or Ctrl-D also work)."
