@@ -1,0 +1,140 @@
+"""Streamlit UI over the catalog agent: `.venv/bin/streamlit run app.py`.
+
+A chat panel and a shortlist side panel, as a thin layer over the same agent as the terminal loop.
+Every message, typed or a click on a clarification choice ("I choose <id>"), goes to the agent
+through `agent_app.cli.run_turn`. The side panel reads the shortlist from the agent's state for
+this session's thread; the UI keeps no copy of it.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+import uuid
+from collections.abc import Coroutine
+from typing import Any
+
+import streamlit as st
+from langchain.messages import ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent_app.agent import build_agent
+from agent_app.cli import run_turn, thread_messages
+from agent_app.config import ConfigError, make_model
+from agent_app.search import HybridSearch
+from agent_app.services import Catalog
+from agent_app.ui_helpers import choice_label, choices_from_tool_message, shortlist_rows, shortlist_totals_text
+
+
+class AgentLoop:
+    """One event loop running in a daemon thread; every agent call is run on it.
+
+    Streamlit reruns the script on each interaction. One `asyncio.run` per call would close its
+    loop afterwards, and the model's async HTTP client, reused across calls, would then fail.
+    """
+
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, name="agent-loop", daemon=True)
+        self.thread.start()
+
+    def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
+        """Run `coro` on the loop and wait for its result. Safe to call from any thread."""
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result()
+
+    def close(self) -> None:
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join()
+        self.loop.close()
+
+
+def make_search() -> HybridSearch:
+    """The agent's search: the real catalog and hybrid search (tests replace this)."""
+    return HybridSearch(Catalog())
+
+
+@st.cache_resource(show_spinner=False)
+def shared_loop() -> AgentLoop:
+    return AgentLoop()
+
+
+@st.cache_resource(show_spinner=False)
+def shared_agent() -> Any:
+    """One agent (and in-memory checkpointer) per server. A ConfigError is raised, not cached."""
+    model = make_model()
+    search = make_search()
+    return build_agent(model, checkpointer=InMemorySaver(), catalog=search.catalog, search=search)
+
+
+def new_session() -> None:
+    st.session_state.thread_id = uuid.uuid4().hex
+    st.session_state.history = []  # [{"role": "user" | "assistant", "content": str}]
+    st.session_state.choices = []  # the latest turn's clarification choices
+
+
+def queue_message(text: str) -> None:
+    st.session_state.queued = text
+
+
+def show(text: str) -> None:
+    st.markdown(text.replace("$", "\\$"))  # a "$" would otherwise start a formula
+
+
+def take_turn(agent: Any, loop: AgentLoop, text: str) -> None:
+    """Send `text` through the agent and record the reply and the turn's clarification choices."""
+    state = st.session_state
+    before = len(loop.run(thread_messages(agent, state.thread_id)))
+    reply = loop.run(run_turn(agent, state.thread_id, text))
+    turn = loop.run(thread_messages(agent, state.thread_id))[before:]
+    results = [message for message in turn if isinstance(message, ToolMessage)]
+    state.choices = choices_from_tool_message(results[-1].content) if results else []
+    state.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
+
+
+def shortlist_panel(agent: Any, loop: AgentLoop) -> None:
+    config = {"configurable": {"thread_id": st.session_state.thread_id}}
+    values = loop.run(agent.aget_state(config)).values
+    st.header("Shortlist")
+    rows = shortlist_rows(values)
+    if rows:
+        st.dataframe(rows, hide_index=True)
+    st.markdown(shortlist_totals_text(values))
+    st.button("New session", on_click=new_session)
+
+
+def main() -> None:
+    st.title("Product catalog assistant")
+    try:
+        agent = shared_agent()
+    except ConfigError as exc:
+        st.error(str(exc))  # names the missing setting, never a value
+        st.stop()
+    loop = shared_loop()
+    if "thread_id" not in st.session_state:
+        new_session()
+    state = st.session_state
+
+    text = st.chat_input("Ask about a product") or state.pop("queued", None)
+    if text:
+        state.choices = []  # the previous turn's choices are not clickable once a message is sent
+
+    with st.sidebar:
+        shortlist_panel(agent, loop)
+
+    for index, message in enumerate(state.history):
+        with st.chat_message(message["role"]):
+            show(message["content"])
+            if index == len(state.history) - 1:
+                for choice in state.choices:
+                    st.button(choice_label(choice), key=f"choice-{index}-{choice['id']}",
+                              on_click=queue_message, args=(f"I choose {choice['id']}",))
+
+    if text:
+        with st.chat_message("user"):
+            show(text)
+        with st.spinner("Thinking..."):
+            take_turn(agent, loop, text)
+        st.rerun()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,6 @@
 """AgentState and its reducers: add_shortlist_items (merge by id, sum quantities, replace signal),
-merge_pending, and keep_last_selected (last write wins)."""
+merge_pending, and keep_last_selected (last write wins); shortlist_totals, the per-currency totals
+that get_shortlist and the UI share."""
 
 from dataclasses import dataclass, field
 from typing import Annotated, TypedDict
@@ -53,6 +54,23 @@ def add_shortlist_items(
     if isinstance(update, Replace):
         return _merge_items([], update.items)
     return _merge_items(existing or [], update or [])
+
+
+def shortlist_totals(lines: list[ShortlistItem]) -> tuple[dict[str, float], list[str]]:
+    """The total per currency over the priced lines (summed, then rounded to 2 places), and the
+    ids of the lines with no price. A priced line with no currency counts under "unknown".
+
+    Shared by the `get_shortlist` tool and the UI's shortlist panel.
+    """
+    totals: dict[str, float] = {}
+    unpriced = []
+    for line in lines:
+        if line.get("unit_price") is None:
+            unpriced.append(line["product_id"])
+            continue
+        currency = line.get("currency") or "unknown"
+        totals[currency] = totals.get(currency, 0.0) + line["quantity"] * line["unit_price"]
+    return {key: round(value, 2) for key, value in totals.items()}, unpriced
 
 
 def merge_pending(

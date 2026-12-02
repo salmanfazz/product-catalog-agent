@@ -37,6 +37,18 @@ Then edit `.env`:
 - `--transcript PATH` appends the conversation, with every tool call and result, to a markdown file.
 - Type `quit` or `exit` (or press Ctrl-C or Ctrl-D) to leave.
 
+## Run the UI
+
+```bash
+.venv/bin/streamlit run app.py
+```
+
+A small Streamlit page over the same agent, with the same `.env` settings as the chat loop.
+
+- The chat panel shows the conversation. When a search needs a choice, the choices appear as buttons under the reply. A click sends an ordinary message (`I choose P-0004`) to the agent, exactly as if you had typed it.
+- The side panel shows the shortlist read from the agent's state: each item with its quantity, unit price and line total, and the total per currency. Items without a price show "unavailable" and are left out of the total. "New session" starts a fresh conversation and an empty shortlist.
+- Without an API key the page shows the setup hint instead of the chat. A failed model call shows a one-line message, and you can send the next message as usual.
+
 ## Run the tests
 
 ```bash
@@ -66,6 +78,8 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | `agent_app/middleware.py` | the model-call middleware that adds pending choices and the shortlist to the prompt, and the tool-call middleware that turns errors into short JSON and caps every tool message |
 | `agent_app/config.py` | builds the chat model from `.env` |
 | `agent_app/cli.py` | the terminal chat loop |
+| `app.py` | the Streamlit UI: chat panel, clarification buttons and the shortlist side panel |
+| `agent_app/ui_helpers.py` | pure helpers for the UI: clarification choices from a tool result, shortlist rows and the totals line |
 | `agent_app/evaluation.py` | the eval's scoring (top-1, top-5, decision outcomes), used by `eval/run_eval.py` |
 
 `catalog/` and `data/` are the starter kit, unchanged.

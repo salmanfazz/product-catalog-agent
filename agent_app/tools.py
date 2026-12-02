@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 from agent_app.search import HybridSearch
 from agent_app.services import Catalog, choice_row, compact_row, fit
-from agent_app.state import Replace, ShortlistItem
+from agent_app.state import Replace, ShortlistItem, shortlist_totals
 from catalog import ProductNotFound
 
 MAX_QUANTITY = 10_000
@@ -217,15 +217,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         lines = list(state.get("shortlist") or [])
         if not lines:
             return {"items": [], "totals": {}, "unpriced": [], "message": "The shortlist is empty."}
-        totals: dict[str, float] = {}
-        unpriced = []
-        for line in lines:
-            if line.get("unit_price") is None:
-                unpriced.append(line["product_id"])
-                continue
-            currency = line.get("currency") or "unknown"
-            totals[currency] = totals.get(currency, 0.0) + line["quantity"] * line["unit_price"]
-        payload = {"items": lines, "totals": {key: round(value, 2) for key, value in totals.items()}, "unpriced": unpriced}
+        totals, unpriced = shortlist_totals(lines)
+        payload = {"items": lines, "totals": totals, "unpriced": unpriced}
         if unpriced:
             payload["note"] = f"No price for {', '.join(unpriced)}; not included in the totals."
         return fit(payload)
