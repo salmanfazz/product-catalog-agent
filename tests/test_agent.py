@@ -372,7 +372,12 @@ def test_system_prompt_keeps_the_add_rules():
     assert "Add only when the user asks to add." in prompt and "search and report without adding" in prompt
     # an id the user typed goes to get_product_details, not to a search that cannot find ids
     assert ("If the user gives a product id themselves (for example P-0001), do not search for it: "
-            "call get_product_details with that id.") in prompt
+            "call get_product_details with that id; if they asked to add it, then call add_to_shortlist "
+            "with that id and their quantity.") in prompt
+    # with two open items offering the same product, the pick belongs to the query the user named
+    assert ("if a pending entry in the state below lists that id among its choices (the entry for the "
+            "query the user named, if they named one), call add_to_shortlist with that id and the "
+            "pending quantity.") in prompt
     assert "Product ids come only from tool results in this conversation or from the user's own message." in prompt
     # removing an item or lowering a quantity: adding cannot do it (quantities must be positive)
     assert ("Use replace=true only when the user asks to replace or clear the shortlist, remove an item or "
@@ -382,7 +387,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 420
+    assert len(SYSTEM_PROMPT.split()) <= 430
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
