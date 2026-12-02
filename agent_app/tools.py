@@ -30,7 +30,8 @@ MAX_CHOICES = 5
 Quantity = Annotated[
     Any,
     WithJsonSchema({"type": "integer", "minimum": 1, "maximum": MAX_QUANTITY}),
-    Field(description="Number of units: a whole number from 1 to 10,000."),
+    Field(description="Number of units, exactly as the user gave it. Valid: a whole number from 1 to 10,000; "
+                      "the tool reports any other value, so do not reject it yourself."),
 ]
 
 _UNKNOWN_ID = "unknown_id: no product has that id; use search_products to find it."
@@ -62,7 +63,9 @@ class ShortlistRequest(BaseModel):
         Any, WithJsonSchema({"type": "string"}), Field(description="Required. Catalog product id, e.g. P-0001.")
     ] = None
     quantity: Annotated[
-        Quantity, Field(description="Required. Number of units: a whole number from 1 to 10,000.")
+        Quantity, Field(description="Required. Number of units, exactly as the user gave it. A value that is "
+                                    "not a whole number from 1 to 10,000 comes back as invalid_quantity, so "
+                                    "do not reject it yourself.")
     ] = None
 
 

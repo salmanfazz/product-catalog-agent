@@ -267,6 +267,49 @@ async def test_agent_batch_partial_failure_end_to_end(catalog):
     assert "P-0002, P-0003, P-0004" in system_text(model.seen[2])
 
 
+async def test_live_batch_adds_resolved_items_at_once_and_lets_the_tool_judge_quantity_0(catalog):
+    # the live-run batch: "add 5 of FST-HB-M12X50, 3 of tape measure 5m, 2 mcb and 0 of steel toe
+    # boots size 7". Every item is searched (quantity 0 included), then one add carries the resolved
+    # items, the zero-quantity one too, before the reply asks about the MCB.
+    mcb_choices = ("P-0023", "P-0025", "P-0024", "P-0028", "P-0026")
+    search = QuerySearch({
+        "FST-HB-M12X50": selected("P-0001"),
+        "tape measure 5m": selected("P-0041"),
+        "mcb": ambiguous(*mcb_choices),
+        "steel toe boots size 7": selected("P-0053"),
+    })
+    model = ScriptedChatModel([
+        calls(
+            ("search_products", {"query": "FST-HB-M12X50", "quantity": 5}, "s1"),
+            ("search_products", {"query": "tape measure 5m", "quantity": 3}, "s2"),
+            ("search_products", {"query": "mcb", "quantity": 2}, "s3"),
+            ("search_products", {"query": "steel toe boots size 7", "quantity": 0}, "s4"),
+        ),
+        calls(("add_to_shortlist", {"items": [{"product_id": "P-0001", "quantity": 5},
+                                              {"product_id": "P-0041", "quantity": 3},
+                                              {"product_id": "P-0053", "quantity": 0}]}, "a1")),
+        AIMessage("Added 5 x P-0001 and 3 x P-0041. P-0053 was not added: invalid quantity 0. "
+                  "Which one did you mean for mcb?"),
+    ])
+    agent = build_agent(model, catalog=catalog, search=search)
+
+    result = await agent.ainvoke({"messages": [HumanMessage(
+        "add 5 of FST-HB-M12X50, 3 of tape measure 5m, 2 mcb and 0 of steel toe boots size 7")]})
+
+    assert [(line["product_id"], line["quantity"]) for line in result["shortlist"]] == [("P-0001", 5), ("P-0041", 3)]
+    assert result["pending"] == {"mcb": {"quantity": 2, "choices": list(mcb_choices)}}
+    searched = [json.loads(m.content)["status"] for m in tool_messages(model.seen[1])]
+    assert searched == ["selected", "selected", "needs_clarification", "selected"]
+    added = json.loads(tool_messages(model.seen[2])[-1].content)
+    assert [(row["product_id"], row["status"]) for row in added["items"]] == [
+        ("P-0001", "added"), ("P-0041", "added"), ("P-0053", "invalid_quantity")]
+    assert "invalid_quantity" in added["message"]
+    # the reply is written with the MCB still open and the two lines already on the list
+    reply_context = system_text(model.seen[2])
+    assert '"mcb": quantity 2, choices P-0023, P-0025, P-0024, P-0028, P-0026' in reply_context
+    assert "P-0001 | Hex Bolt M12 x 50mm | qty 5" in reply_context and "P-0041 | Measuring Tape 5m | qty 3" in reply_context
+
+
 async def test_single_item_add_end_to_end(catalog):
     model = ScriptedChatModel([
         calls(("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1")),
@@ -385,15 +428,30 @@ def test_tool_error_logs_stay_off_stderr_in_a_default_process():
 
 def test_system_prompt_keeps_the_add_rules():
     prompt = " ".join(SYSTEM_PROMPT.split())
-    # a single selected item is added when asked (the most common request)
-    assert '"selected": that product is the match. If the user asked to add it, call add_to_shortlist with its id and quantity.' in prompt
-    assert "To add one item or several" in prompt
-    # adding only on request; a question about products does not add
-    assert "Add only when the user asks to add." in prompt and "search and report without adding" in prompt
+    # one rule decides when to add, for one item or several, a typed id included; the live run held
+    # resolved items back until another item was answered, and skipped an item with quantity 0
+    assert "To add one item or several: search every item named, whatever its quantity." in prompt
+    assert ("Then, in the same turn and before replying, make one add_to_shortlist call with every resolved "
+            'item (a "selected" search or a found typed id), if any, each with the user\'s quantity.') in prompt
+    assert "Only after that call, reply:" in prompt
+    assert "Never hold resolved items back to wait for an answer about another item." in prompt
+    # quantities are judged by the tools, so invalid_quantity is reported by them
+    assert ("Never decide yourself whether a quantity is valid: pass the user's quantity to the tools "
+            "exactly as given and report the status they return.") in prompt
+    # adding only on request; no quantity question or follow-up of the agent's own otherwise
+    assert ("Add only when the user asks to add; otherwise do not ask about a quantity or offer follow-up "
+            "questions of your own.") in prompt
+    assert "Ask how many only when the user asked to add a product without a quantity." in prompt
+    assert "Otherwise, unless the user asked to add it, show the details and stop." in prompt
+    assert "ask how many." not in prompt  # the old pick rule that allowed the question is gone
+    # what a reply may state: the tool's quantities and currency, no arithmetic of its own
+    assert ("When reporting an add, state the quantities from the tool result. Never add the quantities in "
+            "the state below to them.") in prompt
+    assert "Never calculate any total or subtotal yourself." in prompt
+    assert "Show prices with the currency the tool returned; never add or change a currency symbol." in prompt
     # an id the user typed goes to get_product_details, not to a search that cannot find ids
     assert ("If the user gives a product id themselves (for example P-0001), do not search for it: "
-            "call get_product_details with that id; if they asked to add it, then call add_to_shortlist "
-            "with that id and their quantity.") in prompt
+            "call get_product_details with that id.") in prompt
     # with two open items offering the same product, the pick belongs to the query the user named
     assert ("if a pending entry in the state below lists that id among its choices (the entry for the "
             "query the user named, if they named one), call add_to_shortlist with that id and the "
@@ -407,7 +465,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 430
+    assert len(SYSTEM_PROMPT.split()) <= 485
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
