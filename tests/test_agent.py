@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 import pytest
 from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 from pydantic import BaseModel
@@ -257,6 +262,103 @@ async def test_single_item_add_end_to_end(catalog):
     assert [json.loads(m.content).get("status") for m in tool_messages(model.seen[1])] == ["selected"]
     added = json.loads(tool_messages(model.seen[2])[-1].content)
     assert [row["status"] for row in added["items"]] == ["added"]
+
+
+def assert_every_tool_call_is_answered(messages: list) -> None:
+    """What an OpenAI-compatible endpoint requires: each assistant tool call is followed at once
+    by one tool message per call id, and no unparsed (invalid) tool call is sent."""
+    for index, message in enumerate(messages):
+        if isinstance(message, ToolMessage):
+            assert index > 0 and isinstance(messages[index - 1], (AIMessage, ToolMessage)), index
+        if not isinstance(message, AIMessage):
+            continue
+        assert message.invalid_tool_calls == [], index
+        ids = [call["id"] for call in message.tool_calls]
+        following = messages[index + 1: index + 1 + len(ids)]
+        assert all(isinstance(m, ToolMessage) for m in following), index
+        assert sorted(m.tool_call_id for m in following) == sorted(ids), index
+
+
+async def test_unparseable_tool_calls_are_answered_on_the_next_turn(catalog):
+    unparseable = AIMessage(content="", invalid_tool_calls=[
+        {"type": "invalid_tool_call", "name": "add_to_shortlist", "args": '{"items": [', "id": "bad1",
+         "error": "JSONDecodeError"},
+        {"type": "invalid_tool_call", "name": None, "args": "{", "id": None, "error": None},
+    ])
+    model = ScriptedChatModel([unparseable, AIMessage("Hello again.")])
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=QuerySearch({}))
+    config = {"configurable": {"thread_id": "invalid-calls"}}
+
+    await agent.ainvoke({"messages": [HumanMessage("add 5 of P-0001")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("hello?")]}, config)
+
+    sent = model.seen[-1]
+    assert_every_tool_call_is_answered(sent)
+    (repaired,) = [m for m in sent if isinstance(m, AIMessage)]
+    assert [call["name"] for call in repaired.tool_calls] == ["add_to_shortlist", "unknown_tool"]
+    assert all(call["args"] == {} for call in repaired.tool_calls)
+    assert repaired.tool_calls[0]["id"] == "bad1" and repaired.tool_calls[1]["id"]
+    notes = [json.loads(m.content) for m in tool_messages(sent)]
+    assert all(note["status"] == "error" and "not run" in note["message"] for note in notes)
+    assert isinstance(sent[-1], HumanMessage) and sent[-1].content == "hello?"
+    # only the request was repaired: the thread itself is unchanged
+    stored = (await agent.aget_state(config)).values["messages"]
+    assert len(stored[1].invalid_tool_calls) == 2 and not tool_messages(stored)
+
+
+async def test_tool_call_left_open_by_the_recursion_limit_is_answered_on_the_next_turn(catalog):
+    model = ScriptedChatModel([calls(("search_products", {"query": "x"}, f"s{i}")) for i in range(20)])
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=QuerySearch({}))
+    config = {"configurable": {"thread_id": "runaway"}}
+
+    with pytest.raises(GraphRecursionError):
+        await agent.ainvoke({"messages": [HumanMessage("find x")]}, {**config, "recursion_limit": 5})
+    stored = (await agent.aget_state(config)).values["messages"]
+    open_id = stored[-1].tool_calls[0]["id"]
+    assert isinstance(stored[-1], AIMessage) and open_id not in {m.tool_call_id for m in tool_messages(stored)}
+    del model.replies[len(model.seen):]
+    model.replies.append(AIMessage("Sorry, let me start again."))
+
+    await agent.ainvoke({"messages": [HumanMessage("hello?")]}, config)
+
+    sent = model.seen[-1]
+    assert_every_tool_call_is_answered(sent)
+    position = next(i for i, m in enumerate(sent) if isinstance(m, AIMessage) and m.tool_calls[0]["id"] == open_id)
+    note = sent[position + 1]
+    assert note.tool_call_id == open_id and "not run" in json.loads(note.content)["message"]
+    assert len(tool_messages(sent)) == len(tool_messages(stored)) + 1  # one result added, none dropped
+
+
+def test_tool_error_logs_stay_off_stderr_in_a_default_process():
+    # Python prints WARNING records to stderr when no handler is configured anywhere; in the chat
+    # loop that would put a traceback and the model's arguments in the conversation.
+    script = textwrap.dedent('''
+        import asyncio
+        from langchain.messages import AIMessage, HumanMessage
+        from agent_app.agent import build_agent
+        from agent_app.services import Catalog
+        from tests.scripted_model import ScriptedChatModel
+
+        class BrokenSearch:
+            def decide(self, query, category=None):
+                raise RuntimeError("index exploded")
+
+        model = ScriptedChatModel([
+            AIMessage("", tool_calls=[{"name": "search_products", "args": {"query": "bolt"}, "id": "s1"},
+                                      {"name": "add_to_shortlist", "args": {"items": "P-0001:5"}, "id": "a1"}]),
+            AIMessage("Search is not working right now."),
+        ])
+        agent = build_agent(model, catalog=Catalog(), search=BrokenSearch())
+        result = asyncio.run(agent.ainvoke({"messages": [HumanMessage("find a bolt")]}))
+        print(result["messages"][-1].content)
+    ''')
+    root = Path(__file__).resolve().parent.parent
+
+    done = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True, text=True, timeout=120)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "Search is not working right now."
+    assert done.stderr == ""
 
 
 def test_system_prompt_keeps_the_add_rules():

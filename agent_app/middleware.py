@@ -2,12 +2,17 @@
 
 - `shortlist_context` wraps every model call: it appends a short block built from state (open
   `pending` entries, then the shortlist) to the system prompt, so an answer to a clarification lands
-  on the right item with its remembered quantity.
+  on the right item with its remembered quantity. It also sends the model a repaired copy of the
+  messages in which every tool call has a result (see `answered_tool_calls`); state is unchanged.
 - `guard_tool_results` wraps every tool call: schema-invalid calls and unexpected tool exceptions
   reach the model as a short JSON error instead of the ToolNode's raw text or a crashed turn, and no
   ToolMessage longer than MAX_TOOL_CHARS gets through.
 
 Both are `async def`: the agent is driven with `ainvoke`, where a sync hook raises.
+
+Tool failures are logged as warnings on the `agent_app.middleware` logger. The package logger has
+only a `NullHandler`, so nothing reaches the terminal by default; to see them, call
+`logging.basicConfig(level=logging.WARNING)` (or attach a handler to the `agent_app` logger).
 """
 from __future__ import annotations
 
@@ -18,7 +23,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain.agents.middleware import ModelRequest, ModelResponse, wrap_model_call, wrap_tool_call
-from langchain.messages import ToolMessage
+from langchain.messages import AIMessage, ToolMessage
 from langgraph.errors import GraphBubbleUp
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
@@ -80,15 +85,61 @@ def context_block(state: dict) -> str:
     return "\n".join(kept)  # not reached: the whole block did not fit
 
 
+_NOT_RUN = json.dumps({
+    "status": "error",
+    "message": "This call was not run. Call the tool again if it is still needed.",
+})
+
+
+def answered_tool_calls(messages: list[Any]) -> list[Any]:
+    """A copy of `messages` in which every tool call is answered; the input is not changed.
+
+    A turn can leave a tool call without a result: arguments that are not valid JSON arrive as
+    `invalid_tool_calls` and end the turn, and a turn stopped by the recursion limit ends on an
+    assistant message whose calls never ran. Re-sent on every later turn, such a message is
+    rejected by many OpenAI-compatible endpoints. In the copy:
+    (a) each invalid tool call becomes a normal call with empty arguments (with an id made from
+        its position when it has none);
+    (b) each call with no result in the tool messages that directly follow its assistant message
+        gets an error result, inserted directly after that message, saying it was not run.
+    """
+    out: list[Any] = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, AIMessage) or not (message.tool_calls or message.invalid_tool_calls):
+            out.append(message)
+            continue
+        if message.invalid_tool_calls:
+            repaired = [
+                {"type": "tool_call", "name": call.get("name") or "unknown_tool", "args": {},
+                 "id": call.get("id") or f"unparsed_{index}_{number}"}
+                for number, call in enumerate(message.invalid_tool_calls)
+            ]
+            extra = {key: value for key, value in message.additional_kwargs.items() if key != "tool_calls"}
+            message = message.model_copy(update={
+                "tool_calls": [*message.tool_calls, *repaired], "invalid_tool_calls": [], "additional_kwargs": extra,
+            })
+        out.append(message)
+        answered = set()
+        for later in messages[index + 1:]:
+            if not isinstance(later, ToolMessage):
+                break
+            answered.add(later.tool_call_id)
+        for call in message.tool_calls:
+            if isinstance(call.get("id"), str) and call["id"] not in answered:
+                out.append(ToolMessage(content=_NOT_RUN, tool_call_id=call["id"], name=call["name"], status="error"))
+    return out
+
+
 @wrap_model_call
 async def shortlist_context(
     request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
 ) -> ModelResponse:
-    """Append the state block to the system prompt; the base prompt stays first and unchanged."""
+    """Append the state block to the system prompt (the base prompt stays first and unchanged) and
+    send the messages with every tool call answered."""
     block = context_block(request.state or {})
     base = request.system_prompt or ""
     prompt = f"{base}{_SEPARATOR}{block}" if base else block
-    return await handler(request.override(system_prompt=prompt))
+    return await handler(request.override(system_prompt=prompt, messages=answered_tool_calls(request.messages)))
 
 
 # ---------------------------------------------------------------- tool call: errors and the cap
