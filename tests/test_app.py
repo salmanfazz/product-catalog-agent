@@ -199,7 +199,7 @@ def test_clarification_buttons_send_an_ordinary_message_and_the_shortlist_update
     send(at, "add 5 hex bolt m12")
 
     labels = [button.label for button in at.main.button]
-    assert labels == ["P-0001: Hex Bolt M12 x 50mm, 1.85 per PCS", "P-0002: Hex Bolt M12 x 50mm HD, 2.65 per PCS"]
+    assert labels == ["P-0001: Hex Bolt M12 x 50mm, 1.85 MYR per PCS", "P-0002: Hex Bolt M12 x 50mm HD, 2.65 MYR per PCS"]
 
     at.main.button[1].click().run()
     assert not at.exception

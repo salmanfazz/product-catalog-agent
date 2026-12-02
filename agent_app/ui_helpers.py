@@ -68,11 +68,12 @@ def choice_message(product_id: str, query: str | None) -> str:
 
 
 def choice_label(choice: dict) -> str:
-    """Button text for one choice: id, name and price (the choice rows carry no currency)."""
+    """Button text for one choice: id, name and price, with the row's currency when it gives one."""
     price = choice.get("price")
     if isinstance(price, (int, float)) and not isinstance(price, bool):
         unit = f" per {choice['uom']}" if choice.get("uom") else ""
-        price_text = f"{price:.2f}{unit}"
+        amount = _money(price, choice["currency"]) if choice.get("currency") else f"{price:.2f}"
+        price_text = f"{amount}{unit}"
     else:
         price_text = "price unavailable"
     return f"{choice['id']}: {choice.get('name', '')}, {price_text}"

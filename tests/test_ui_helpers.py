@@ -116,6 +116,11 @@ def test_choice_label_shows_id_name_and_price():
     assert choice_label(CHOICES[1]) == "P-0005: Hex Bolt M10, price unavailable"
 
 
+def test_choice_label_shows_the_currency_the_row_gives():
+    assert choice_label({**CHOICES[0], "currency": "MYR"}) == "P-0004: Hex Bolt M8, 0.95 MYR per PCS"
+    assert choice_label({**CHOICES[1], "currency": "MYR"}) == "P-0005: Hex Bolt M10, price unavailable"
+
+
 # ---------------------------------------------------------------- shortlist_rows and totals
 
 

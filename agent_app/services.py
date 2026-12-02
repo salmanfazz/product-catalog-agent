@@ -22,7 +22,7 @@ _HARD_FLOOR = len(_ELLIPSIS)
 _PROTECTED_LIST_KEY = "choices"
 
 _COMPACT_KEYS = ("id", "code", "name", "category", "description", "price", "currency", "uom", "stock")
-_CHOICE_KEYS = ("id", "code", "name", "price", "uom")
+_CHOICE_KEYS = ("id", "code", "name", "price", "currency", "uom")
 
 
 class Catalog:

@@ -283,6 +283,7 @@ async def test_clarification_worst_case_fits_with_all_five_choices(catalog):
     assert len(payload["choices"]) == 5
     assert "truncated" not in payload
     assert all(choice["score"] == 0.12 for choice in payload["choices"])
+    assert all(choice["currency"] == "MYR" for choice in payload["choices"])
 
 
 async def test_search_with_real_hybrid_search_and_explicit_config(catalog):

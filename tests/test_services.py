@@ -111,8 +111,9 @@ def test_compact_row_keeps_short_description_and_nulls(catalog):
 
 def test_choice_row_is_slim(catalog):
     out = choice_row(catalog.get("P-0001"))
-    assert list(out) == ["id", "code", "name", "price", "uom"]
+    assert list(out) == ["id", "code", "name", "price", "currency", "uom"]
     assert out["id"] == "P-0001"
+    assert out["currency"] == "MYR"  # a choice says its currency, so prices are not shown as "$"
 
 
 # -------------------------------------------------------------------- fit
