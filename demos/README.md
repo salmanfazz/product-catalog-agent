@@ -1,6 +1,6 @@
 # Demo transcripts
 
-Unedited `--transcript` output, recorded on 2 December 2026 with `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter). Files 01 to 04 used commit db3a067; since then the only behaviour change is the prompt's "Scope" section (otherwise a test fix and documents). File 05 used the current code.
+Unedited `--transcript` output, recorded on 2 December 2026 with `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter). Files 01 to 04 used commit db3a067; since then the only behaviour change is the prompt's "Scope" section (otherwise a test fix and documents). File 05 used commit 4ea7a35; the Scope wording was tightened once after that (a product request is always searched).
 
 - `01-ambiguous-search.md` (ambiguous search → clarification → selection): "mcb" gets the tool's question (reworded as "Which MCB did you mean?") and five choices; after the pick, details and nothing more.
 - `02-state-across-turns.md` (state across turns): 5 tape measures, 2 more, 3 boards; one tape-measure line at 7, the tool's total 639.0 MYR.
