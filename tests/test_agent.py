@@ -441,7 +441,8 @@ def test_system_prompt_keeps_the_add_rules():
     # adding only on request; no quantity question or follow-up of the agent's own otherwise
     assert ("Add only when the user asks to add; otherwise do not ask about a quantity or offer follow-up "
             "questions of your own.") in prompt
-    assert "Ask how many only when the user asked to add a product without a quantity." in prompt
+    # not next to the tool's choices: only once one product is known
+    assert "Ask how many only when the user asked to add a specific, already chosen product without a quantity." in prompt
     assert "Otherwise, unless the user asked to add it, show the details and stop." in prompt
     assert "ask how many." not in prompt  # the old pick rule that allowed the question is gone
     # what a reply may state: the tool's quantities and currency, no arithmetic of its own
@@ -465,7 +466,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 485
+    assert len(SYSTEM_PROMPT.split()) <= 488
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
