@@ -1,6 +1,6 @@
 # Product Catalog Research Agent
 
-A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It is instructed to answer requests that are not about the catalog or the shortlist, and attempts to make it ignore, change or reveal its rules, in one sentence with no tool call; `demos/05-off-topic-and-override.md` shows it doing so. It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
+A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It is instructed to answer requests that are not about the catalog or the shortlist, and attempts to make it ignore, change or reveal its rules, in one sentence with no tool call; `demos/05-off-topic-and-override.md` shows it doing so. "What do you sell?" and requests to list the whole catalog or its categories are answered with the category names, without a search: the agent has no tool that lists products, and the UI's catalog browser shows them all. It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
 
 ## Requirements
 
@@ -81,8 +81,8 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | `agent_app/middleware.py` | the model-call middleware that adds pending choices and the shortlist to the prompt and gives any tool call left without a result an error result in what the model is sent, and the tool-call middleware that turns errors into short JSON and caps every tool message |
 | `agent_app/config.py` | builds the chat model from `.env` |
 | `agent_app/cli.py` | the terminal chat loop |
-| `app.py` | the Streamlit UI: chat panel, clarification buttons and the shortlist side panel |
-| `agent_app/ui_helpers.py` | pure helpers for the UI: clarification choices from a tool result, shortlist rows and the totals line |
+| `app.py` | the Streamlit UI: catalog browser, chat panel, clarification buttons and the shortlist side panel |
+| `agent_app/ui_helpers.py` | pure helpers for the UI: catalog table rows and categories, clarification choices from a tool result, shortlist rows and the totals line |
 | `agent_app/evaluation.py` | the eval's scoring (top-1, top-5, decision outcomes), used by `eval/run_eval.py` |
 
 The agent is driven with `ainvoke` only: its two middlewares are async, so a sync `invoke` raises. The genuinely async tool is `search_products`, a coroutine that awaits the search in a worker thread (`asyncio.to_thread`) so the event loop is not blocked while it embeds the query.

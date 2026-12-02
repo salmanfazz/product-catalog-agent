@@ -1,4 +1,4 @@
-Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), five rounds on 2 December 2026.
+Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds on 2 December 2026.
 
 ## a. Scoring: weights, thresholds, trade-off, when auto-select goes wrong
 
