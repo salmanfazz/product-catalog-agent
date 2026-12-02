@@ -6,6 +6,7 @@ from a per-query stub, so there is no embedding model, no network and no API key
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import subprocess
@@ -249,6 +250,26 @@ async def test_every_model_call_gets_the_category_line_once_before_the_context_b
 def test_with_categories_appends_one_sorted_line():
     assert with_categories("Base.", ["Tools", "Electricals", "Electrical"]) == (
         "Base.\n\nCatalog categories: Electrical, Electricals, Tools")
+
+
+def test_category_line_comes_from_the_catalog_given_and_stays_one_short_line():
+    class OddCatalog(Catalog):
+        def categories(self):
+            return ["Zed Parts", "Bad\nName  with\tspaces", "L" * 500]
+
+    model = ScriptedChatModel([AIMessage("ok")])
+    agent = build_agent(model, catalog=OddCatalog(), search=QuerySearch({}))
+    asyncio.run(agent.ainvoke({"messages": [HumanMessage("what categories do you have?")]}))
+
+    text = system_text(model.seen[0])
+    (line,) = [row for row in text.splitlines() if row.startswith("Catalog categories:")]
+    assert line == "Catalog categories: Bad Name with spaces, " + "L" * 60 + ", Zed Parts"
+    assert "Fasteners" not in line  # not a hard-coded list
+
+
+def test_the_real_category_names_come_out_unchanged(catalog):
+    line = with_categories("", catalog.categories()).strip()
+    assert line == "Catalog categories: " + ", ".join(sorted(catalog.categories()))
 
 
 # ---------------------------------------------------------------- end to end
@@ -599,11 +620,12 @@ def test_system_prompt_keeps_the_add_rules():
     # a request to see everything is answered from the category list, with no search (a search of such a
     # sentence returns a clarification of five loosely related products)
     assert "even one the catalog may not carry; listing the whole catalog is not a search." in prompt
-    assert ('A request to list, show or browse everything the catalog has, or "what do you sell?", gets no tool '
-            "call: say in one or two sentences that you find products by name, code or description, give the "
-            "catalog categories listed below, and end the reply.") in prompt
+    assert ('A request to list, show or browse everything the catalog has, or "what do you sell?" or "what '
+            'categories do you have?", gets no tool call: say in one or two sentences that you find products by '
+            "name, code or description, give the catalog categories listed below, and end the reply.") in prompt
     assert "Do not show products for it or promise to list everything." in prompt
-    assert 'A request for a kind of product, such as "show me the fasteners", is still searched.' in prompt
+    assert ('A request about a kind of product or one category, such as "show me the fasteners", "everything in '
+            'Fasteners" or "what breakers do you have?", is still searched.') in prompt
     assert "search it once with the user's words" not in prompt  # the round-8 rule is gone
     # no promises beyond the tool results (the live reply promised stock levels from a search)
     assert ("Describe only what tool results show: stock, for example, comes from get_product_details, not "
@@ -629,7 +651,7 @@ def test_system_prompt_keeps_the_add_rules():
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 710  # a ceiling with a little headroom
+    assert len(SYSTEM_PROMPT.split()) <= 750  # a round ceiling with headroom
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
