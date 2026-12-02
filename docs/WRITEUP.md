@@ -10,7 +10,7 @@ The floor (0.55) and the margin (0.10) were my starting values. I kept them, bec
 
 The trade-off is asking over guessing, deliberately: a wrong item in a purchase shortlist is worse than an extra question. Of the 20 eval queries, 7 are auto-selected (all correct), 1 finds nothing and 12 are asked, each with the expected product among the choices.
 
-**When auto-select goes wrong.** When a wrong product matches on words and meaning, or its code, and leads by 0.10. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins, 0.649 to 0.424.
+**When auto-select goes wrong.** When a wrong product matches on both words and meaning, or its code, and leads by 0.10. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins: 0.649 to 0.424 overall.
 
 Other failures are misses or wrong questions, not wrong selections: the eval's `dynabolt` and `disposable hand protection`, off-catalog queries with a short word inside names (`a pizza` asks, angle grinder first), and codes typed without dashes (`FSTHBM12X50` finds nothing: no separator tolerance).
 
@@ -46,7 +46,7 @@ Only part of it. `add_to_shortlist` checks each id against the catalog and each 
 
 Nothing stops a real id that no search returned: there is no provenance check. The prompt limits ids to tool results and the user's message, but only as advice, so an invented id that exists would be accepted. The fix: reject ids no search returned and the user did not type, in `get_product_details` too.
 
-Observed, not guaranteed: in the 19 live sessions where the model sent ids, every one came from a tool result or the user's message.
+Observed, not guaranteed: in the 19 live sessions where the model sent ids, each came from a tool result or the user's message.
 
 ## e. One thing I would improve with more time
 
@@ -58,4 +58,4 @@ Alternatives: checking added ids against this conversation's searches; typo and 
 
 - `selected_product` is last-write-wins for parallel searches; `pending` keeps quantities during clarifications.
 - Fitting 2,000 characters cuts descriptions, then other long strings, then trailing list items; never the five choices, each with id, code, name, price, currency and unit.
-- Live-run lesson: the free model ignored prompt rules, asking its own question after a pick with no quantity pending (3 of 3 runs) and holding resolved batch items back (2 of 4). So search and details results now state the next step in a `note`, where the brief puts the clarification question; in the final round neither recurred (one run of each). Still open: in a batch the model rejects a zero-quantity item itself (5 of 5) instead of sending it to the tool.
+- Live-run lesson: the free model ignored prompt rules, asking its own question after a pick with no quantity pending (3 of 3) and holding resolved batch items back (2 of 4). So search and details results now state the next step in a `note`, where the brief puts the clarification question; in the final round neither recurred (one run of each). Still open: in a batch the model rejects a zero-quantity item itself (5 of 5) instead of sending it to the tool.
