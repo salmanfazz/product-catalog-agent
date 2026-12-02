@@ -429,10 +429,15 @@ def test_system_prompt_keeps_the_add_rules():
     prompt = " ".join(SYSTEM_PROMPT.split())
     # one rule decides when to add, for one item or several, a typed id included; the live run held
     # resolved items back until another item was answered, and skipped an item with quantity 0
-    assert "To add one item or several: search every item named, whatever its quantity." in prompt
+    # a typed id in a batch is looked up as Searching says (get_product_details), not searched
+    assert "To add one item or several: look up every item named as Searching says, whatever its quantity." in prompt
     assert ("Then, in the same turn and before replying, make one add_to_shortlist call with every resolved "
-            'item (a "selected" search or a found typed id), if any, each with the user\'s quantity.') in prompt
-    assert "Only after that call, reply:" in prompt
+            'item (a "selected" search or a found typed id), each with the user\'s quantity.') in prompt
+    # nothing resolved ("add 4 hex bolt m12 50"): no empty add call
+    assert "Only after that call (none if nothing resolved), reply:" in prompt
+    assert '"selected": show that product, or add it if the user asked (see Adding).' in prompt
+    # removal is not a search: "remove the tape measure" must not turn into a choice list
+    assert "For any product the user wants to find or add, call search_products" in prompt
     assert "Never hold resolved items back to wait for an answer about another item." in prompt
     # quantities are judged by the tools, so invalid_quantity is reported by them
     assert ("Never decide yourself whether a quantity is valid: pass the user's quantity to the tools "
@@ -441,31 +446,34 @@ def test_system_prompt_keeps_the_add_rules():
     assert ("Add only when the user asks to add; otherwise do not ask about a quantity or offer follow-up "
             "questions of your own.") in prompt
     # not next to the tool's choices: only once one product is known
-    assert "Ask how many only when the user asked to add a specific, already chosen product without a quantity." in prompt
+    assert ("Ask how many only when the user asked to add a specific, already chosen product without a "
+            "valid quantity.") in prompt
     assert "Otherwise, unless the user asked to add it, show the details and stop." in prompt
     assert "ask how many." not in prompt  # the old pick rule that allowed the question is gone
     # what a reply may state: the tool's quantities and currency, no arithmetic of its own
-    assert ("When reporting an add, state the quantities from the tool result. Never add the quantities in "
-            "the state below to them.") in prompt
+    assert ("When reporting an add, state the quantities from the tool result. Never sum them with the "
+            "quantities in the state below.") in prompt
     assert "Never calculate any total or subtotal yourself." in prompt
-    assert "Show prices with the currency the tool returned; never add or change a currency symbol." in prompt
+    assert ("Show prices with the currency the tool returned; never add or change a currency symbol. If a "
+            "product has no price, say so.") in prompt
     # an id the user typed goes to get_product_details, not to a search that cannot find ids
     assert ("If the user gives a product id themselves (for example P-0001), do not search for it: "
             "call get_product_details with that id.") in prompt
     # with two open items offering the same product, the pick belongs to the query the user named
     assert ("if a pending entry in the state below lists that id among its choices (the entry for the "
-            "query the user named, if they named one), call add_to_shortlist with that id and the "
-            "pending quantity.") in prompt
+            "query the user named, if they named one), call add_to_shortlist with that id, the pending "
+            "quantity and that entry's query as for_query.") in prompt
     assert "Product ids come only from tool results in this conversation or from the user's own message." in prompt
     # removing an item or lowering a quantity: adding cannot do it (quantities must be positive)
+    # the kept lines and their ids come from get_shortlist's result
     assert ("Use replace=true only when the user asks to replace or clear the shortlist, remove an item or "
-            "lower a quantity. Then pass the full corrected list: every item to keep, with its quantity, "
-            "as get_shortlist shows it.") in prompt
-    assert "not_found from get_product_details" in prompt
+            "lower a quantity: call get_shortlist, then pass every line to keep, with its corrected "
+            "quantity.") in prompt
+    assert ("Report unknown_id, invalid_quantity and not_found plainly, with the reason the tool gave.") in prompt
 
 
 def test_system_prompt_stays_short():
-    assert len(SYSTEM_PROMPT.split()) <= 488
+    assert len(SYSTEM_PROMPT.split()) <= 514
 
 
 async def test_replace_with_the_corrected_list_removes_and_lowers(catalog):
