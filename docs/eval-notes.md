@@ -343,16 +343,21 @@ queries, and nothing was changed for them.
     both products get kw 1. Neither gets `exact`, since the query is no product's code.
   - The stub's sem is higher (0.487 against 0.101), so it scores 0.649 against 0.424: a lead of
     0.225, well over the 0.10 margin.
-  - `TORQMAX` itself is clarified (lead 0.0987, above), and `torqmax wrench` selects P-0043
-    correctly (0.642 against the stub's 0.503, lead 0.139).
+  - `TORQMAX` itself is clarified (lead 0.0987, above), and `torqmax wrench` ranks P-0043 first
+    (measured on this machine: selected, 0.642 against the stub's 0.503, lead 0.139).
 - **A code typed without its dashes finds nothing.** `FSTHBM12X50` (P-0001's code) returns
   `no_results`: it matches no keyword, and its best sem is 0.283 (P-0001), under `min_sem` 0.30.
   `FST-HB-M12X50` and `fst-hb-m12x50` select P-0001. There is no tolerance for typos or missing
   separators.
-- **Single typos in ordinary words did better**, through the semantic score, in the three tried:
-  `tape mesure 5m` selects P-0041 (Measuring Tape 5m), `led panle 18w` selects P-0032 (LED Panel
-  Light 18W), and `angle grindr` asks with P-0045 (Angle Grinder 4 inch) first.
+- **Single typos in ordinary words did better**, through the semantic score: in the three tried,
+  the right product ranks first. Measured on this machine, `tape mesure 5m` selects P-0041
+  (Measuring Tape 5m, 0.579) and `led panle 18w` selects P-0032 (LED Panel Light 18W, 0.565),
+  both just over the 0.55 floor, and `angle grindr` asks with P-0045 (Angle Grinder 4 inch) first.
 
-These are pinned as known results, not as desired behaviour, by the slow tests
+These are pinned as known results, not as desired behaviour, by slow tests. They pin
+statuses only for `torq max` (selected, far over the margin), the dashed codes (selected, lead
+0.185) and `FSTHBM12X50` (no results, though only 0.017 under `min_sem`; the test's comment gives
+the measured sem); for `torqmax wrench` and the typo queries they pin only the product ranked
+first. The tests are
 `test_known_wrong_auto_select_torq_max`, `test_known_miss_code_typed_without_dashes` and
 `test_single_typos_in_ordinary_words_still_rank_the_product_first` in `tests/test_search.py`.

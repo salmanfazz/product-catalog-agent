@@ -319,16 +319,20 @@ def test_known_wrong_auto_select_torq_max(real_search):
     wrong = real_search.decide("torq max")
     assert wrong.status == "selected"
     assert [hit.id for hit in wrong.hits[:2]] == ["P-0042", "P-0043"]
-    # With a word only the wrench has, the right product is selected.
+    # Measured here: 0.649 against 0.424, lead 0.225, far over the 0.10 margin.
+    # With a word only the wrench has, the right product ranks first. (Measured here it is also
+    # selected, 0.642 against 0.503, lead 0.139; the status is not pinned, being only 0.039 over
+    # the margin, which another torch build could move.)
     right = real_search.decide("torqmax wrench")
-    assert right.status == "selected"
-    assert right.hits[0].id == "P-0043"
+    assert right.hits and right.hits[0].id == "P-0043"
 
 
 @pytest.mark.slow
 def test_known_miss_code_typed_without_dashes(real_search):
     # Known miss, not desired behaviour: there is no tolerance for typos or missing separators,
     # so P-0001's code typed without its dashes matches no keyword and finds nothing.
+    # Measured here: kw 0 for every product and best sem 0.283 (P-0001), under min_sem 0.30. If
+    # this fails with needs_clarification, the embedding moved that sem over 0.30.
     assert real_search.decide("FSTHBM12X50").status == "no_results"
     for query in ("FST-HB-M12X50", "fst-hb-m12x50"):
         decision = real_search.decide(query)
@@ -337,11 +341,9 @@ def test_known_miss_code_typed_without_dashes(real_search):
 
 @pytest.mark.slow
 def test_single_typos_in_ordinary_words_still_rank_the_product_first(real_search):
-    expected = {
-        "tape mesure 5m": ("selected", "P-0041"),
-        "led panle 18w": ("selected", "P-0032"),
-        "angle grindr": ("needs_clarification", "P-0045"),
-    }
-    for query, (status, product_id) in expected.items():
+    # Only the ranking is pinned. Measured here, the first two were selected just over the 0.55
+    # floor (0.579 and 0.565) and the third was asked (0.514): statuses another build could flip.
+    expected = {"tape mesure 5m": "P-0041", "led panle 18w": "P-0032", "angle grindr": "P-0045"}
+    for query, product_id in expected.items():
         decision = real_search.decide(query)
-        assert (decision.status, decision.hits[0].id) == (status, product_id), query
+        assert decision.hits and decision.hits[0].id == product_id, query
