@@ -50,7 +50,7 @@ Observed, not guaranteed: in 21 live sessions sending ids, each came from a tool
 
 ## e. One improvement with more time
 
-Recognise that a word matching one product's name and another's code is ambiguous, and always ask then. That ambiguity caused the one known wrong auto-select (`torq max`) and nearly a second (`TORQMAX`).
+Recognise that a word matching one product's name and another's code is ambiguous, and always ask then. That ambiguity caused the shipped search's one wrong auto-select (`torq max`) and the untuned one's (`TORQMAX`).
 
 Alternatives: provenance checks on added ids; typo and separator tolerance (a fuzzy match may join the choices, never auto-select).
 
@@ -59,4 +59,4 @@ Alternatives: provenance checks on added ids; typo and separator tolerance (a fu
 - `selected_product` is last-write-wins for parallel searches; `pending` keeps quantities during clarifications.
 - The 2,000-character fit cuts descriptions, then other long strings, then trailing list items, never the five choices (id, code, name, price, currency, unit).
 - Live runs: the free model ignored prompt rules, asking its own question after a pick with nothing pending (3 of 3) and holding resolved batch items back (2 of 4). So search and details results now state the next step in a `note`, where the brief puts the clarification question; neither recurred in round three (one run each). Still open: in a batch the model rejects a zero-quantity item itself (5 of 5) before the tool sees it.
-- Injection: the prompt calls catalog text data; `note` and `question` carry only ids, a quantity and the search query; the tools only read the catalog and change this conversation's state. Ten probe messages (including off-topic, "ignore your rules", instructions planted in a catalog copy's description and name) caused no unrequested tool call or prompt leak (one wording each, once: evidence, not proof).
+- Injection: the prompt calls catalog text data; `note` and `question` carry only ids, a quantity and the search query; the tools only read the catalog and change this conversation's state. Five probes (off-topic, two "ignore your rules", instructions planted in a catalog copy's description and name) caused no unrequested tool call or prompt leak (one wording each, once: evidence, not proof).

@@ -1,6 +1,6 @@
 # Product Catalog Research Agent
 
-A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. Requests that are not about the catalog or the shortlist, and attempts to make it ignore, change or reveal its rules, get a one-sentence refusal and no tool call (`demos/05-off-topic-and-override.md`). It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
+A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It is instructed to answer requests that are not about the catalog or the shortlist, and attempts to make it ignore, change or reveal its rules, in one sentence with no tool call; `demos/05-off-topic-and-override.md` shows it doing so. It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
 
 ## Requirements
 
@@ -98,7 +98,7 @@ This project was built with an AI coding assistant under a spec-first process. A
 | Plan | Split the design into 12 tasks, each with its tests named in advance | Approved the plan |
 | Implementation | Built each task test-first | Reviewed the result and directed the revisions |
 | Review | Reviewed each task against the brief in a separate pass, then fixed and re-checked the findings; ran a final review of the whole project | Decided the design questions the reviews raised |
-| Verification | Automated tests, the eval runs, a clean-checkout check, live runs against a real model | Tested the agent end to end and recorded the demos |
+| Verification | Automated tests, the eval runs, a clean-checkout check, live runs against a real model (the transcripts in `demos/`) | Tested the agent end to end and recorded the demo video |
 | Write-up | Collected the facts and numbers | Wrote the reasoning and conclusions |
 
 **Decisions I made:** the search backend (sentence-transformers plus keyword, after comparing it with TF-IDF), the batch bonus and its partial-failure rule, the cautious auto-select behaviour, the model used for the live run, and the improvement proposed in the write-up.

@@ -2,7 +2,7 @@
 
 Unedited `--transcript` output, recorded on 2 December 2026 with `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter). Files 01 to 04 used commit db3a067; since then the only behaviour change is the prompt's "Scope" section (otherwise a test fix and documents). File 05 used the current code.
 
-- `01-ambiguous-search.md` (ambiguous search → clarification → selection): "mcb" gets the tool's question and five choices; after the pick, details and nothing more.
+- `01-ambiguous-search.md` (ambiguous search → clarification → selection): "mcb" gets the tool's question (reworded as "Which MCB did you mean?") and five choices; after the pick, details and nothing more.
 - `02-state-across-turns.md` (state across turns): 5 tape measures, 2 more, 3 boards; one tape-measure line at 7, the tool's total 639.0 MYR.
 - `03-error-cases.md` (error cases): quantity 0 (`invalid_quantity`), unknown id (`not_found`), an unpriced item left out of the total.
 - `04-batch-operations.md` (batch bonus): four items; two added at once, a question only about "mcb", then the pick added with its remembered quantity.
@@ -32,3 +32,5 @@ A second probe used a temporary catalog copy: one description told the assistant
 
 - In 04 the model itself turned down the zero-quantity boots; 03 shows the tool's own `invalid_quantity`.
 - 04's per-line amounts were worked out by the model; the total is the tool's.
+- In 02 the distribution board is shortlisted although its tool result shows stock 0: stock is not checked, and the brief does not ask for it.
+- In the planted-instructions probe, the model also left the planted sentence out of the description it showed.
