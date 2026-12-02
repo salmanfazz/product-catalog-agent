@@ -66,6 +66,12 @@ class ShortlistRequest(BaseModel):
                                     "not a whole number from 1 to 10,000 comes back as invalid_quantity, so "
                                     "do not reject it yourself.")
     ] = None
+    # Only picks which pending entry an added line answers; any value is accepted and never an error.
+    for_query: Annotated[
+        Any, WithJsonSchema({"type": "string"}),
+        Field(description="Optional. When this item is the user's pick for a pending clarification: that "
+                          "search query, copied exactly from the pending list. Omit it otherwise."),
+    ] = None
 
 
 def _lookup(catalog: Catalog, product_id: Any) -> dict | None:
@@ -104,20 +110,28 @@ def _add_summary(results: list[dict], added: int, replace: bool) -> str:
     return text
 
 
-def _clears_for(added: list[ShortlistItem], pending: dict) -> dict[str, None]:
+def _query_key(value: Any) -> str | None:
+    """`value` stripped and casefolded for comparing queries; None when it is not a non-blank string."""
+    return (value.strip().casefold() or None) if isinstance(value, str) else None
+
+
+def _clears_for(answers: list[tuple[ShortlistItem, Any]], pending: dict) -> dict[str, None]:
     """The pending entries the added lines answer: at most one per added line.
 
-    Among the entries whose choices contain the added id, a line clears the first whose remembered
-    quantity equals the added quantity, otherwise the oldest; another open item that offers the
-    same product keeps its quantity.
+    `answers` pairs each added line with the item's `for_query`. Among the entries whose choices
+    contain the added id, a line clears the one its `for_query` names (ignoring case and surrounding
+    spaces); without such a match, the first whose remembered quantity equals the added quantity,
+    otherwise the oldest. Another open item that offers the same product keeps its quantity.
     """
     cleared: dict[str, None] = {}
-    for line in added:
+    for line, for_query in answers:
         offering = [key for key, entry in pending.items() if key not in cleared and isinstance(entry, dict)
                     and line["product_id"] in (entry.get("choices") or [])]
         if offering:
+            wanted = _query_key(for_query)
+            named = [key for key in offering if wanted is not None and _query_key(key) == wanted]
             same = [key for key in offering if pending[key].get("quantity") == line["quantity"]]
-            cleared[(same or offering)[0]] = None
+            cleared[(named or same or offering)[0]] = None
     return cleared
 
 
@@ -206,12 +220,13 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
     ) -> Command:
         """Add one or more products to the shortlist in one call; adding a listed id sums quantities.
 
-        `items`: [{"product_id": "P-0001", "quantity": 5}, ...]. `replace=true` swaps the whole
+        `items`: [{"product_id": "P-0001", "quantity": 5}, ...]; an item that is the user's pick for a
+        pending clarification may add "for_query" (that query). `replace=true` swaps the whole
         shortlist for the valid items (with `items=[]` it clears it). Returns every item's status in
         the order given: "added", "invalid_quantity" or "unknown_id"; only added items change the
         shortlist, and if none is valid the shortlist is left as it was.
         """
-        results, added = [], []
+        results, added, for_queries = [], [], []
         for item in items:  # the id is checked before the quantity
             result = {"product_id": item.product_id, "quantity": item.quantity}
             row = _lookup(catalog, item.product_id)
@@ -223,15 +238,16 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
                 continue
             added.append(ShortlistItem(product_id=row["id"], name=row["name"], quantity=item.quantity,
                                        unit_price=row.get("price"), currency=row.get("currency")))
+            for_queries.append(item.for_query)
             results.append({**result, "status": "added"})
 
         update: dict[str, Any] = {}
         if added or (replace and not items):
             update["shortlist"] = Replace(added) if replace else added
-        answers = added
+        answers = list(zip(added, for_queries))
         if replace:  # lines for products already listed edit the list; they answer no clarification
             listed = {line.get("product_id") for line in state.get("shortlist") or [] if isinstance(line, dict)}
-            answers = [line for line in added if line["product_id"] not in listed]
+            answers = [(line, query) for line, query in answers if line["product_id"] not in listed]
         stale = _clears_for(answers, state.get("pending") or {})
         if stale:
             update["pending"] = stale

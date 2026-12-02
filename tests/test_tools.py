@@ -500,6 +500,71 @@ async def test_each_added_line_clears_at_most_one_overlapping_pending_entry(cata
     assert set(left) == set(OVERLAPPING_PENDING) - set(cleared)  # the other item keeps its quantity
 
 
+SAME_QUANTITY_PENDING = {  # "add 5 hex bolt m12 and 5 hex bolt hd": both offer P-0002, both remember 5
+    "hex bolt m12": {"quantity": 5, "choices": ["P-0001", "P-0002"]},
+    "hex bolt hd": {"quantity": 5, "choices": ["P-0002", "P-0003"]},
+    "valve": {"quantity": 5, "choices": ["P-0061"]},
+}
+
+
+@pytest.mark.parametrize("for_query", ["hex bolt hd", "  Hex Bolt HD "])
+async def test_for_query_clears_the_clarification_the_pick_answers(catalog, for_query):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(
+        [{"product_id": "P-0002", "quantity": 5, "for_query": for_query}], pending=SAME_QUANTITY_PENDING))
+
+    assert command.update["pending"] == {"hex bolt hd": None}  # the newer entry, the one answered
+    left = merge_pending(SAME_QUANTITY_PENDING, command.update["pending"])
+    assert left["hex bolt m12"] == SAME_QUANTITY_PENDING["hex bolt m12"]  # the older one stays open
+    assert command.update["shortlist"] == [line(catalog, "P-0002", 5)]
+
+
+async def test_without_for_query_an_equal_quantity_tie_clears_the_oldest(catalog):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(
+        [{"product_id": "P-0002", "quantity": 5}], pending=SAME_QUANTITY_PENDING))
+
+    assert command.update["pending"] == {"hex bolt m12": None}
+
+
+@pytest.mark.parametrize("for_query", ["drill", "valve", "", "   ", None, 7, ["hex bolt hd"], {"query": "hex bolt hd"}],
+                         ids=["no-entry", "entry-without-the-id", "empty", "blank", "null", "int", "list", "dict"])
+async def test_unusable_for_query_falls_back_to_the_old_rule_without_error(catalog, for_query):
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(
+        [{"product_id": "P-0002", "quantity": 5, "for_query": for_query}], pending=SAME_QUANTITY_PENDING))
+
+    payload = message_payload(command)
+    assert payload["items"] == [{"product_id": "P-0002", "quantity": 5, "status": "added"}]  # not echoed
+    assert command.update["shortlist"] == [line(catalog, "P-0002", 5)]
+    assert command.update["pending"] == {"hex bolt m12": None}
+
+
+async def test_for_query_does_not_change_whether_a_line_is_added(catalog):
+    items = [{"product_id": "P-0002", "quantity": 0, "for_query": "hex bolt hd"},
+             {"product_id": "ZZZ", "quantity": 5, "for_query": "hex bolt hd"}]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items, pending=SAME_QUANTITY_PENDING))
+
+    assert [row["status"] for row in message_payload(command)["items"]] == ["invalid_quantity", "unknown_id"]
+    assert set(command.update) == {"messages"}  # nothing added, no pending entry cleared
+
+
+async def test_replace_of_a_listed_id_clears_nothing_even_with_for_query(catalog):
+    args = add_args([{"product_id": "P-0002", "quantity": 5, "for_query": "hex bolt hd"}],
+                    replace=True, pending=SAME_QUANTITY_PENDING)
+    args["state"]["shortlist"] = [line(catalog, "P-0002", 3)]
+
+    command = await run(tools(catalog)["add_to_shortlist"], args)
+
+    assert "pending" not in command.update
+
+
+async def test_large_batch_with_long_for_query_values_fits(catalog):
+    items = [{"product_id": row["id"], "quantity": 1, "for_query": "q" * 3000} for row in catalog.all()]
+    command = await run(tools(catalog)["add_to_shortlist"], add_args(items, pending=SAME_QUANTITY_PENDING))
+
+    payload = message_payload(command)  # checks the 2,000-character cap
+    assert "q" * 100 not in json.dumps(payload)
+    assert len(command.update["shortlist"]) == 63
+
+
 async def test_replace_editing_listed_items_leaves_open_clarifications_alone(catalog):
     # Removing an item or lowering a quantity re-sends the kept items with replace=true: an edit of
     # the list, not an answer to the open "hex bolt" question that also offers P-0002.
@@ -624,6 +689,9 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
     assert set(item["required"]) == {"product_id", "quantity"}  # told required, tolerated if missing
     assert "description" not in item  # no implementation notes leak into the model's view
     assert item["properties"]["product_id"]["type"] == "string"
+    assert set(item["properties"]) == {"product_id", "quantity", "for_query"}  # for_query: optional
+    assert item["properties"]["for_query"]["type"] == "string"
+    assert "copied exactly from the pending list" in item["properties"]["for_query"]["description"]
     assert all("default" not in field for field in item["properties"].values())
     item_quantity = item["properties"]["quantity"]
     for quantity in (props["search_products"]["quantity"], item_quantity):
