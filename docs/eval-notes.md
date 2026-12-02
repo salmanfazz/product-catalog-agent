@@ -176,7 +176,7 @@ most names, so it asks with an angle grinder first).
 Inputs: `eval/results/raw.json` (top-1 10/20, top-5 12/20) and `eval/results/untuned.json`
 (top-1 17/20, top-5 19/20; outcomes auto_correct 5, auto_wrong 1, clarified_expected_in_top5 13,
 clarified_expected_missing 0, no_results 1). Nothing besides these two configs had been run
-against the real model when this section was written.
+against the real embedding model when this section was written.
 
 **The change.** `exact` counts only when the normalised query equals the product's normalised
 code. A query that is merely a substring of name + code no longer earns `exact_bonus`.
@@ -260,7 +260,7 @@ auto_wrong 0, clarified_expected_in_top5 12, clarified_expected_missing 0, no_re
 - The change is a decision improvement (one wrong auto-selection removed, two correct ones
   added), not a ranking improvement.
 
-No other value or rule was tried against the real model. The full list of real-model runs:
+No other value or rule was tried against the real embedding model. The full list of runs with it:
 - **`raw`** (no model), three times. All three gave identical files.
 - **`untuned`**, three times:
   - the first run;
@@ -335,7 +335,7 @@ Accepted costs:
 
 ## Known search failures outside the eval set
 
-Found after the eval, with the shipped config and the real model; none of these is among the 20
+Found after the eval, with the shipped config and the real embedding model; none of these is among the 20
 queries, and nothing was changed for them.
 
 - **`torq max` (with a space) auto-selects the wrong product: P-0042, the empty brand stub,**
