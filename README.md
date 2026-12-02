@@ -1,20 +1,22 @@
 # Product Catalog Research Agent
 
-A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It runs as a terminal chat loop; the search and its 20-query eval run offline with no language model.
+A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
 
 ## Requirements
 
 - Python 3.12 (developed and tested with 3.12.7).
 - An API key for an OpenAI-compatible endpoint (OpenRouter by default) and a model that supports tool calling. Only the chat loop needs it; the tests and the eval do not.
-- The first run that searches (the chat loop, the eval or the slow tests) downloads the embedding model `all-MiniLM-L6-v2` (about 90 MB) from Hugging Face once; after that it loads from the local cache.
+- The first run that uses the hybrid search (the chat loop, the `untuned` or `tuned` eval, or the slow tests) downloads the embedding model `all-MiniLM-L6-v2` (about 90 MB) from Hugging Face once; after that it loads from the local cache.
 
 ## Setup
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
 ```
+
+If your Python 3.12 has another command name (for example `py -3.12` on Windows), use that to create the venv.
 
 Then edit `.env`:
 
@@ -73,5 +75,5 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 - `docs/WRITEUP.md`: the write-up.
 - `docs/eval-notes.md`: the three eval runs, the one tuning change and the `min_sem` calibration.
 - `docs/service-audit.md`: what was checked in `CatalogService` and the catalog data, and what was wrong.
-- `demos/`: the demo transcripts, recorded separately with a live model (not in the repo yet).
+- TO FILL after the live run: `demos/` will hold the demo transcripts (not recorded yet).
 - `docs/STARTER_README.md`: the starter kit's original README.

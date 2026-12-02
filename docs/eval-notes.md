@@ -22,7 +22,8 @@
   reasons it should help on unseen queries are argued below, but this eval does not test them.
 - **`min_sem` (0.30) was calibrated on only three off-catalog queries** (section below).
 - **The sentence-transformers backend was itself chosen using these 20 queries** (the spike
-  measured it on them). So even the untuned run is not an unbiased estimate.
+  measured it on them; see "Backend choice" below). So even the untuned run is not an unbiased
+  estimate.
 - **Reproducibility.**
   - Every config is written out in `eval/run_eval.py`, so changing the `SearchConfig`
     defaults does not change any run.
@@ -93,6 +94,24 @@ The difference is in the decisions: TORQMAX is now clarified instead of auto-sel
 
 The other 17 queries have identical top-5 ids, scores, status and outcome in `untuned.json`
 and `tuned.json`.
+
+## Backend choice (early spike, not in the repo)
+
+Before the build, a throwaway spike compared search backends on the 20 eval queries, all with
+the same untuned formula. The spike script is not included, so these numbers cannot be
+reproduced from the repo.
+
+| variant | top-1 | top-5 |
+|---|---|---|
+| baseline `CatalogService` | 10/20 | 12/20 |
+| keyword only | 10/20 | 14/20 |
+| TF-IDF only | 12/20 | 18/20 |
+| TF-IDF + keyword | 13/20 | 18/20 |
+| sentence-transformers only | 16/20 | 16/20 |
+| sentence-transformers + keyword | 17/20 | 19/20 |
+
+Sentence-transformers + keyword was chosen, at the cost of a heavier install (PyTorch and the
+~90 MB all-MiniLM-L6-v2 model).
 
 ## min_sem calibration
 
