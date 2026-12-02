@@ -1,6 +1,6 @@
 # Product Catalog Research Agent
 
-A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
+A LangChain 1.0 `create_agent` agent that finds products in a 63-product industrial catalog with hybrid (keyword + embedding) search, asks which one when it is unsure, and keeps a shortlist with quantities and totals. Requests that are not about the catalog or the shortlist, and attempts to make it ignore, change or reveal its rules, get a one-sentence refusal and no tool call (`demos/05-off-topic-and-override.md`). It runs as a terminal chat loop; the search and its 20-query eval need no language model and no API key.
 
 ## Requirements
 
@@ -110,5 +110,5 @@ The design document and the plan are in `docs/superpowers/`.
 - `docs/WRITEUP.md`: the write-up.
 - `docs/eval-notes.md`: the three eval runs, the one tuning change and the `min_sem` calibration.
 - `docs/service-audit.md`: what was checked in `CatalogService` and the catalog data, and what was wrong.
-- `demos/`: the four demo transcripts from the live run (ambiguous search, state across turns, error cases, batch operations); `demos/README.md` says what each shows, the messages typed and how to reproduce one.
+- `demos/`: five transcripts from the live runs (ambiguous search, state across turns, error cases, batch operations, and off-topic and override requests); `demos/README.md` says what each shows, the messages typed and how to reproduce one.
 - `docs/STARTER_README.md`: the starter kit's original README.
