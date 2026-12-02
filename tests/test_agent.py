@@ -615,6 +615,7 @@ def test_system_prompt_keeps_the_add_rules():
             "valid quantity.") in prompt
     # replies end with the request: no offers, no "anything else?"
     assert "End the reply when the request is done: do not offer further help" in prompt
+    assert "write them as a list, one category per line" in prompt
     # the live UI reply ended "What would you like to search for?": questions only from the tools or "how many"
     assert ('ask a question only when a tool\'s "question" field or the "how many" rule calls for one.') in prompt
     # a request to see everything is answered from the category list, with no search (a search of such a
