@@ -790,7 +790,7 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
     assert item["properties"]["product_id"]["type"] == "string"
     assert set(item["properties"]) == {"product_id", "quantity", "for_query"}  # for_query: optional
     assert item["properties"]["for_query"]["type"] == "string"
-    assert "copied exactly from the pending list" in item["properties"]["for_query"]["description"]
+    assert "copy the query text inside the quotes from the pending list" in item["properties"]["for_query"]["description"]
     assert all("default" not in field for field in item["properties"].values())
     item_quantity = item["properties"]["quantity"]
     for quantity in (props["search_products"]["quantity"], item_quantity):

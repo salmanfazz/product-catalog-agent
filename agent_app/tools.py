@@ -82,8 +82,8 @@ class ShortlistRequest(BaseModel):
     # Only picks which pending entry an added line answers; any value is accepted and never an error.
     for_query: Annotated[
         Any, WithJsonSchema({"type": "string"}),
-        Field(description="Optional. When this item is the user's pick for a pending clarification: that "
-                          "search query, copied exactly from the pending list. Omit it otherwise."),
+        Field(description="Optional. When this item is the user's pick for a pending clarification: "
+                          "copy the query text inside the quotes from the pending list. Omit it otherwise."),
     ] = None
 
 
