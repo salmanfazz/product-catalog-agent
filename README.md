@@ -5,8 +5,8 @@ A LangChain 1.0 `create_agent` agent that finds products in a 63-product industr
 ## Requirements
 
 - Python 3.12 (developed and tested with 3.12.7).
-- An API key for an OpenAI-compatible endpoint (OpenRouter by default) and a model that supports tool calling. Only the chat loop needs it; the tests and the eval do not.
-- The first run that uses the hybrid search (the chat loop, the `untuned` or `tuned` eval, or the slow tests) downloads the embedding model `all-MiniLM-L6-v2` (about 90 MB) from Hugging Face once; after that it loads from the local cache.
+- An API key for an OpenAI-compatible endpoint (OpenRouter by default) and a model that supports tool calling. Only the chat loop and the UI need it; the tests and the eval do not.
+- The first run that uses the hybrid search (the chat loop, the UI, the `untuned` or `tuned` eval, or the slow tests) downloads the embedding model `all-MiniLM-L6-v2` (about 90 MB) from Hugging Face once; after that it loads from the local cache.
 
 ## Setup
 
@@ -23,7 +23,7 @@ If your Python 3.12 has another command name (for example `py -3.12` on Windows)
 Then edit `.env`:
 
 - `LLM_API_KEY`: your API key.
-- `LLM_MODEL`: a model id that supports tool calling.
+- `LLM_MODEL`: a model id that supports tool calling. The demos in `demos/` were recorded with `nvidia/nemotron-3-ultra-550b-a55b:free`.
 - `LLM_BASE_URL`: the endpoint; defaults to `https://openrouter.ai/api/v1`.
 
 `.env` is git-ignored. Never commit it.
@@ -88,10 +88,27 @@ The agent is driven with `ainvoke` only: its two middlewares are async, so a syn
 
 `catalog/` and `data/` are the starter kit, unchanged.
 
+## Development process
+
+This project was built with an AI coding assistant under a spec-first process. AI output was reviewed and corrected at every stage; nothing was accepted on trust.
+
+| Stage | AI assistant | Me |
+|---|---|---|
+| Requirements and design | Drafted the design from the task brief | Reviewed it, chose between the options, approved it |
+| Plan | Split the design into 12 tasks, each with its tests named in advance | Approved the plan |
+| Implementation | Built each task test-first | Reviewed the result and directed the revisions |
+| Review | Reviewed each task against the brief in a separate pass, then fixed and re-checked the findings; ran a final review of the whole project | Decided the design questions the reviews raised |
+| Verification | Automated tests, the eval runs, a clean-checkout check, live runs against a real model | Tested the agent end to end and recorded the demos |
+| Write-up | Collected the facts and numbers | Wrote the reasoning and conclusions |
+
+**Decisions I made:** the search backend (sentence-transformers plus keyword, after comparing it with TF-IDF), the batch bonus and its partial-failure rule, the cautious auto-select behaviour, the model used for the live run, and the improvement proposed in the write-up.
+
+The design document and the plan are in `docs/superpowers/`.
+
 ## Documents
 
 - `docs/WRITEUP.md`: the write-up.
 - `docs/eval-notes.md`: the three eval runs, the one tuning change and the `min_sem` calibration.
 - `docs/service-audit.md`: what was checked in `CatalogService` and the catalog data, and what was wrong.
-- TO FILL after the live run: `demos/` will hold the demo transcripts (not recorded yet).
+- `demos/`: the four demo transcripts from the live run (ambiguous search, state across turns, error cases, batch operations); `demos/README.md` says what each shows, the messages typed and how to reproduce one.
 - `docs/STARTER_README.md`: the starter kit's original README.
