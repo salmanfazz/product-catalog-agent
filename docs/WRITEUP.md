@@ -2,15 +2,17 @@ TO FILL after the live run: model used and demo date. Not yet run against a real
 
 ## a. How your scoring formula works — the weights and thresholds you chose, why, and the trade-off you accepted. When would auto-select go wrong?
 
-`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3` in `agent_app/search.py`: `kw` is the share of query tokens inside the normalised name + code, `sem` the cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` is no results; otherwise it asks, showing the top 5.
+`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3`: `kw` is the share of query tokens inside the normalised name + code, `sem` cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` (`min_sem`) is no results; otherwise it asks with the top 5.
 
-Weights, bonuses, floor and margin are starting values from an early spike, with equal weights because I had no evidence favouring either signal. I kept them because the one tuning change went to the exact-match rule. `min_sem` was calibrated between three off-catalog queries (best `sem` up to 0.261) and `elcb` (0.331). The tuned run puts 0.10 between the near-ties asked above the floor (leads 0.021 to 0.039) and the selected leads (0.134 to 0.522).
+I gave meaning and words equal weight (0.5 each), so that neither signal can win alone and both get the same say. In an early test, words alone found 10 of 20, meaning alone 16, and the two together 17, so the balance worked better than either extreme. I did not test other splits, so I can't claim 0.5 is the best one.
 
-The trade-off is asking over guessing, deliberately: a wrong item in a purchase shortlist is worse than an extra question. Of the 20 eval queries, 7 are auto-selected (all correct), 1 finds nothing and 12 are asked, each with the expected product among the choices. Meaning-only matches (`kw = 0`, at most 0.385) are never auto-selected.
+The floor (0.55) and the margin (0.10) were my starting values. I kept them, because I used my one tuning change on the exact-match rule instead. Looking at the results afterwards, they behave sensibly: one signal alone can reach only 0.385, below the floor, so a product is never auto-selected on one signal; and the margin sits between the near-ties the agent asked about (leads of 0.02 to 0.04) and the picks it made correctly (leads of 0.13 and more). They also have a weak spot: "TORQMAX" is asked about by only 0.001, and "torq max" is picked wrongly.
 
-**When auto-select goes wrong.** When a wrong product reaches 0.55 with a 0.10 lead, possible only if its code equals the query or its words and meaning both match. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins, 0.649 to 0.424. `TORQMAX`, selected wrongly before tuning, is now asked, its lead 0.0013 under the margin.
+The trade-off is asking over guessing, deliberately: a wrong item in a purchase shortlist is worse than an extra question. Of the 20 eval queries, 7 are auto-selected (all correct), 1 finds nothing and 12 are asked, each with the expected product among the choices.
 
-Other failures are misses or wrong questions, not wrong selections: `dynabolt` (no results; P-0007 not in the top 5), `disposable hand protection` (asks, P-0029 first), off-catalog queries with a short word inside names (`a pizza` asks, angle grinder first), and `FSTHBM12X50`, a code typed without dashes (no results; no typo tolerance, though single-typo words ranked the product first in three probes).
+**When auto-select goes wrong.** When a wrong product matches on both words and meaning, or on its code, and leads by 0.10. Outside the eval, `torq max` selects P-0042, an empty brand listing "TORQMAX", not the torque wrench P-0043 (code `TORQMAX`). Both match every word through substrings; the stub's meaning wins, 0.649 to 0.424.
+
+Other failures are misses or wrong questions, not wrong selections: the eval's `dynabolt` and `disposable hand protection`, off-catalog queries with a short word inside names (`a pizza` asks, angle grinder first), and codes typed without dashes (`FSTHBM12X50` finds nothing: no typo tolerance).
 
 ## b. What you verified about CatalogService before building on it, and how. If you found something wrong with it, say what, and how you found it.
 
@@ -22,7 +24,7 @@ I read the code, ran queries and scanned all 63 rows; each finding is pinned by 
 
 ## c. Your eval numbers — before and after, with the failing query names.
 
-The raw row calls the starter `CatalogService.search`; the hybrid rows call `HybridSearch`, the code `search_products` wraps, not the agent. Top-1 is the best-ranked hit even where the tool would ask; the outcomes are what it would do.
+The raw row calls the starter `CatalogService.search`; the hybrid rows call `HybridSearch`, the code `search_products` wraps, not the agent. Top-1 is the best-ranked hit even where the tool would ask.
 
 | run | top-1 | auto-selected right/wrong | asked | no results |
 |---|---|---|---|---|
@@ -34,9 +36,9 @@ Top-1 failures (what came first):
 - **raw:** `armoured cable 6mm` (P-0013), `TORQMAX` (P-0042), `hard hat with vents` (P-0016), `rust loosener can` (P-0061), `disposable hand protection` (P-0029), `spike arrestor for switchboard` (P-0002); nothing for `wd40`, `elcb`, `fluorescent worker jacket`, `dynabolt`.
 - **untuned and tuned:** `TORQMAX` (P-0042; untuned selected it, tuned asks), `disposable hand protection` (P-0029; asks), `dynabolt` (P-0017; no results).
 
-The one change: `exact` counts only when the query equals the code, no longer when it is a substring of name + code (that double-counted `kw`). The notes record a prediction, made before the tuned run, that top-1 would not move and three decisions would: `FST-HB-M12X50` and `CBL-PVC-25` from asking to the correct selection, `TORQMAX` from a wrong selection to asking. Those three moved, and nothing else.
+The one change: `exact` counts only when the query equals the code, no longer when it is a substring of name + code (that double-counted `kw`). A prediction written before the tuned run said top-1 would not move and three decisions would: `FST-HB-M12X50` and `CBL-PVC-25` from asking to the correct selection, `TORQMAX` from a wrong selection to asking. Those three moved, and nothing else.
 
-Limits: the change was chosen and judged on the same 20 queries, so it is not evidence of generalisation; `min_sem` rests on three off-catalog queries; the backend was chosen on these 20 in an early spike whose script is not in the repo (top-1: TF-IDF + keyword 13/20, sentence-transformers + keyword 17/20; `docs/eval-notes.md`).
+Limits: the change was chosen and judged on the same 20 queries, so it is not evidence of generalisation; `min_sem` rests on three off-catalog queries; the backend was chosen on these 20 in the early test from (a), whose script is not in the repo (TF-IDF + keyword reached 13/20; `docs/eval-notes.md`).
 
 ## d. What stops the agent calling add_to_shortlist with a product_id it invented rather than one that search actually returned? If nothing stops it, say so.
 
@@ -54,6 +56,5 @@ Alternatives: checking added ids against this conversation's searches; typo and 
 
 ## Other choices worth knowing
 
-- `selected_product` has a last-write-wins reducer, so two auto-selecting searches in one turn do not fail; an extra field, `pending`, keeps the quantity while a clarification is open.
-- A second middleware keeps every tool message within 2,000 characters, even when arguments fail a schema.
+- `selected_product` has a last-write-wins reducer, so parallel searches do not fail; the extra field `pending` keeps the quantity during a clarification.
 - Fitting 2,000 characters cuts descriptions first, then other long strings, then trailing list items, never the five choices: the agent acts on ids, prices, units and stock.
