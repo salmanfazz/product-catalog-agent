@@ -349,10 +349,10 @@ async def test_details_after_a_pick_read_the_pending_entry_from_the_graph_state(
     await agent.ainvoke({"messages": [HumanMessage("what is P-0041")]}, config)
 
     picked = json.loads(tool_messages(model.seen[3])[-1].content)
-    assert picked["note"] == ('Quantity 2 is remembered for "mcb". Next, call add_to_shortlist with P-0025, '
-                              'quantity 2 and for_query "mcb".')
+    assert picked["note"].startswith('Quantity 2 is remembered for "mcb".')
+    assert 'add_to_shortlist with P-0025, quantity 2 and for_query "mcb"' in picked["note"]
     asked = json.loads(tool_messages(model.seen[5])[-1].content)
-    assert asked["note"].startswith("No quantity is pending for this product.")
+    assert asked["note"].startswith("No quantity is pending for this product.") and "for_query" not in asked["note"]
 
 
 async def test_single_item_add_end_to_end(catalog):
@@ -488,6 +488,8 @@ def test_system_prompt_keeps_the_add_rules():
     assert '"selected": show that product; to add it, follow Adding.' in prompt
     # removal is not a search: "remove the tape measure" must not turn into a choice list
     assert "For any product the user wants to find or add, call search_products" in prompt
+    # a quantity goes with a search only when adding: a question with a number creates no pending entry
+    assert "call search_products with their words as the query and, when adding, their quantity." in prompt
     # quantities are judged by the tools, so invalid_quantity is reported by them
     assert ("Never decide yourself whether a quantity is valid: pass the user's quantity to the tools "
             "exactly as given and report the status they return.") in prompt

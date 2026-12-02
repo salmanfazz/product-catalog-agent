@@ -106,8 +106,9 @@ async def test_search_selected_updates_state(catalog):
         "status": "selected",
         "confidence": 0.91,
         "product": {**compact_row(catalog.get("P-0001")), "score": 0.91},
-        "note": selected_note("P-0001", "5"),
+        "note": payload["note"],
     }
+    assert_selected_note(payload["note"], "P-0001", "5")
     assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
     assert command.update["pending"] == {"hex bolt m12": None}
     assert stub.calls[0][:2] == ("hex bolt m12", None)
@@ -131,17 +132,18 @@ async def test_search_clarification_returns_five_choices_and_sets_pending(catalo
         "bolt": {"quantity": 3, "choices": ["P-0001", "P-0002", "P-0003", "P-0004", "P-0005"]}
     }
     assert "selected_product" not in command.update
-    assert payload["note"] == CLARIFY_NOTE  # resolved items of the same request are added before replying
+    assert_clarify_note(payload["note"])  # resolved items of the same request are added before replying
 
 
-CLARIFY_NOTE = ('Before replying, add any other items from this request whose search returned "selected" in one '
-                "add_to_shortlist call. Then show this question and these choices; this item is added after the "
-                "user picks.")
+def assert_clarify_note(note: str) -> None:
+    """The load-bearing parts: add the other selected items in one call before replying; this one later."""
+    assert note.startswith("Before replying, add any other items")
+    assert '"selected"' in note and "one add_to_shortlist call" in note and "after the user picks" in note
 
 
-def selected_note(product_id: str, quantity: str) -> str:
-    return (f"If the user asked to add this, include {product_id} with quantity {quantity} in the one "
-            "add_to_shortlist call you make before replying, even if another item still needs a choice.")
+def assert_selected_note(note: str, product_id: str, quantity: str) -> None:
+    assert f"include {product_id} with quantity {quantity}" in note
+    assert "before replying" in note and "even if another item still needs a choice" in note
 
 
 @pytest.mark.parametrize(("quantity", "shown"), [(5, "5"), (0, "0"), (2.5, "2.5"), ("5", '"5"'),
@@ -152,7 +154,7 @@ async def test_selected_with_a_quantity_says_to_add_it_before_replying(catalog, 
                                         {"query": "steel toe boots size 7", "quantity": quantity}))
 
     assert payload["status"] == "selected"
-    assert payload["note"] == selected_note("P-0053", shown)
+    assert_selected_note(payload["note"], "P-0053", shown)
     assert "5" * 50 not in json.dumps(payload)
 
 
@@ -324,7 +326,7 @@ async def test_clarification_worst_case_fits_with_all_five_choices(catalog, cate
     payload = message_payload(command)
     assert len(payload["choices"]) == 5
     assert "truncated" not in payload
-    assert payload["note"] == CLARIFY_NOTE
+    assert_clarify_note(payload["note"])
     assert ("category_note" in payload) == (category != "Electrical")
     assert all(choice["score"] == 0.12 for choice in payload["choices"])
     assert all(choice["currency"] == "MYR" for choice in payload["choices"])
@@ -373,13 +375,18 @@ async def test_details_sets_selected_product(catalog):
     assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
 
 
-NOT_PENDING_NOTE = ("No quantity is pending for this product. If the user asked to add it, call add_to_shortlist "
-                    "with their quantity; if not, give these details and end the reply without asking anything.")
+def assert_not_pending_note(note: str) -> None:
+    assert note.startswith("No quantity is pending for this product.")
+    assert "end the reply without asking anything" in note
+    assert "for_query" not in note and "remembered" not in note  # no add for any pending entry
 
 
-def pending_note(product_id: str, quantity: int, query: str) -> str:
-    return (f'Quantity {quantity} is remembered for "{query}". Next, call add_to_shortlist with {product_id}, '
-            f'quantity {quantity} and for_query "{query}".')
+def assert_pending_note(note: str, product_id: str, quantity: int, query: str) -> None:
+    assert note.startswith(f'Quantity {quantity} is remembered for "{query}".')
+    # conditional: add only for a pick from that question; a look ends the reply
+    assert "If the user just picked this product from that question" in note
+    assert f'add_to_shortlist with {product_id}, quantity {quantity} and for_query "{query}"' in note
+    assert "if they only asked about it, give the details and end the reply" in note
 
 
 def details_args(product_id: str, pending: dict | None = None, said: str | None = None) -> dict:
@@ -392,7 +399,7 @@ async def test_details_note_names_the_pending_add(catalog):
                "valve": {"quantity": 1, "choices": ["P-0061"]}}
     payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending)))
 
-    assert payload["note"] == pending_note("P-0025", 2, "mcb")
+    assert_pending_note(payload["note"], "P-0025", 2, "mcb")
     assert {key: value for key, value in payload.items() if key != "note"} == catalog.get("P-0025")
 
 
@@ -401,12 +408,13 @@ async def test_details_note_names_the_pending_add(catalog):
 async def test_details_note_without_pending_says_to_stop_unless_asked_to_add(catalog, pending):
     payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending)))
 
-    assert payload["note"] == NOT_PENDING_NOTE
+    assert_not_pending_note(payload["note"])
 
 
 @pytest.mark.parametrize(("said", "query"), [
     ('I choose P-0025 for "circuit breaker"', "circuit breaker"),
     ("I choose P-0025 for the Circuit Breaker one", "circuit breaker"),
+    ('I choose P-0025 for " MCB "', "mcb"),  # quoted, compared after strip + casefold
     ("I choose P-0025", "mcb"),  # no query named: the first entry
 ])
 async def test_details_note_names_the_entry_the_user_named(catalog, said, query):
@@ -414,7 +422,27 @@ async def test_details_note_names_the_entry_the_user_named(catalog, said, query)
                "circuit breaker": {"quantity": 2, "choices": ["P-0025", "P-0024"]}}
     payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending, said)))
 
-    assert payload["note"] == pending_note("P-0025", 2, query)
+    assert_pending_note(payload["note"], "P-0025", 2, query)
+
+
+@pytest.mark.parametrize("said", ['I choose P-0025 for "circuit breaker"', "I choose P-0025 for \u201cCircuit Breaker\u201d",
+                                  'I choose P-0025 for "valve"'],
+                         ids=["no-such-entry", "curly-quotes", "entry-without-the-id"])
+async def test_details_for_a_named_query_with_no_open_entry_get_the_not_pending_note(catalog, said):
+    # a stale "mcb" entry (the user ignored its choices) must not turn a later pick into an add of 2
+    pending = {"mcb": {"quantity": 2, "choices": ["P-0023", "P-0025"]},
+               "valve": {"quantity": 1, "choices": ["P-0061"]}}
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending, said)))
+
+    assert_not_pending_note(payload["note"])
+
+
+async def test_a_bare_pick_after_one_clarification_still_gets_the_pending_note(catalog):
+    pending = {"hex bolt m12 50": {"quantity": 4, "choices": ["P-0001", "P-0002"]}}
+    payload = message_payload(await run(tools(catalog)["get_product_details"],
+                                        details_args("P-0001", pending, "I choose P-0001")))
+
+    assert_pending_note(payload["note"], "P-0001", 4, "hex bolt m12 50")
 
 
 async def test_every_product_details_keeps_its_note_within_the_cap(catalog):
@@ -422,10 +450,10 @@ async def test_every_product_details_keeps_its_note_within_the_cap(catalog):
     long_query = "q" * 5000
     for row in catalog.all():
         plain = message_payload(await run(get_product_details, details_args(row["id"])))
-        assert plain["note"] == NOT_PENDING_NOTE, row["id"]
+        assert_not_pending_note(plain["note"])
         pending = {long_query: {"quantity": 10_000, "choices": [row["id"]]}}
         noted = message_payload(await run(get_product_details, details_args(row["id"], pending)))
-        assert noted["note"] == pending_note(row["id"], 10_000, "q" * 57 + "..."), row["id"]
+        assert_pending_note(noted["note"], row["id"], 10_000, "q" * 57 + "...")
         assert noted["id"] == row["id"] and noted["price"] == row["price"]
 
 
@@ -802,6 +830,9 @@ def test_model_facing_schemas_hide_injected_arguments(catalog):
         assert "do not reject it yourself" in quantity["description"]
     # true for search_products too, where only a clarification reports the value
     assert "an invalid value is reported by the tools" in props["search_products"]["quantity"]["description"]
+    # a question with a number in it ("do you have 3 in stock?") must not create a pending entry
+    assert "Leave it out when the user is not asking to add" in props["search_products"]["quantity"]["description"]
+    assert "Pass `quantity` when the user asked to add and said how many" in by_name["search_products"].description
     for each in by_name.values():
         assert each.description and "\n    " not in each.description
 
@@ -840,3 +871,5 @@ async def test_parallel_details_calls_in_one_turn(catalog):
     result = await run_agent(catalog, StubSearch("no_results"), turn)
 
     assert result["selected_product"] == compact_row(catalog.get("P-0001"))
+    notes = [json.loads(m.content).get("note") for m in result["messages"] if isinstance(m, ToolMessage)]
+    assert len(notes) == 2 and all(notes)

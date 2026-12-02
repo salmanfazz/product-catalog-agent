@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
 from typing import Annotated, Any
 
 from langchain.messages import ToolMessage
@@ -32,7 +33,8 @@ Quantity = Annotated[
     Any,
     WithJsonSchema({"type": "integer"}),
     Field(description="Number of units, exactly as the user gave it. Valid: a whole number from 1 to 10,000; "
-                      "an invalid value is reported by the tools, so do not reject it yourself."),
+                      "an invalid value is reported by the tools, so do not reject it yourself. Leave it out "
+                      "when the user is not asking to add the product."),
 ]
 
 _UNKNOWN_ID = "unknown_id: no product has that id; use search_products to find it."
@@ -168,26 +170,37 @@ def _last_user_text(state: dict) -> str:
     return ""
 
 
+_FOR_QUERY = re.compile(r'\bfor\s+["\u201c]([^"\u201d]*)["\u201d]', re.IGNORECASE)
+
+
 def _details_note(product_id: str, state: dict) -> str:
     """What the model does after get_product_details: add the pick for its pending entry, or stop.
 
-    Among open entries offering the id, the one whose query the user's last message contains (the
-    longest such query) is named; otherwise the oldest. The query is shown as the pending list shows
-    it (spaces collapsed, at most 60 characters), so the model can copy it into for_query.
+    When the user's last message names a query as `for "X"`, only an open entry for X (compared
+    after strip + casefold) that offers the id counts; with none, nothing is pending for this pick
+    (a stale entry is not answered by a pick from another question). Otherwise, among open entries
+    offering the id, the one whose query the message contains (the longest) is named, else the
+    oldest. The query is shown as the pending list shows it (spaces collapsed, at most 60
+    characters), so the model can copy it into for_query. The add is conditional on a pick.
     """
     pending = state.get("pending") or {}
     offering = [(query, entry) for query, entry in pending.items()
                 if isinstance(query, str) and isinstance(entry, dict) and valid_quantity(entry.get("quantity"))
                 and product_id in (entry.get("choices") or [])]
+    said = _last_user_text(state)
+    quoted = _FOR_QUERY.search(said)
+    if quoted:
+        wanted = quoted.group(1).strip().casefold()
+        offering = [pair for pair in offering if pair[0].strip().casefold() == wanted]
     if not offering:
         return _NOT_PENDING
-    said = _last_user_text(state).casefold()
-    named = [pair for pair in offering if pair[0].strip() and pair[0].strip().casefold() in said]
+    named = [pair for pair in offering if pair[0].strip() and pair[0].strip().casefold() in said.casefold()]
     query, entry = max(named, key=lambda pair: len(pair[0])) if named else offering[0]
     shown = _short_name(" ".join(query.split()))
     quantity = entry["quantity"]
-    return (f'Quantity {quantity} is remembered for "{shown}". Next, call add_to_shortlist with {product_id}, '
-            f'quantity {quantity} and for_query "{shown}".')
+    return (f'Quantity {quantity} is remembered for "{shown}". If the user just picked this product from that '
+            f'question, call add_to_shortlist with {product_id}, quantity {quantity} and for_query "{shown}"; '
+            "if they only asked about it, give the details and end the reply.")
 
 
 def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
@@ -202,12 +215,14 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
     ) -> Command:
         """Find products by name, code or description; optionally only in one category.
 
-        Pass `quantity` when the user said how many, so it is remembered while they choose.
+        Pass `quantity` when the user asked to add and said how many, so it is remembered while they
+        choose.
         Returns JSON with "status": "selected" (one confident match in "product", now the
         selected product), "needs_clarification" (up to 5 "choices" to show the user; after they
         pick one, call get_product_details for the picked id, then add_to_shortlist with the
         remembered quantity if one is pending) or "no_results" (with every category name in
-        "suggestions"). When a quantity was given, a "note" says what to add before replying.
+        "suggestions"). When a quantity was given, a "note" says what to add before replying (a
+        "selected" result, or a clarification with a valid quantity).
         Scores and "confidence" are 0..1. A category the catalog does not have is ignored: all
         categories are searched and "category_note" says so.
         """
