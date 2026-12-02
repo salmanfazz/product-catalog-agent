@@ -497,6 +497,43 @@ async def test_each_added_line_clears_at_most_one_overlapping_pending_entry(cata
     assert set(left) == set(OVERLAPPING_PENDING) - set(cleared)  # the other item keeps its quantity
 
 
+async def test_replace_editing_listed_items_leaves_open_clarifications_alone(catalog):
+    # Removing an item or lowering a quantity re-sends the kept items with replace=true: an edit of
+    # the list, not an answer to the open "hex bolt" question that also offers P-0002.
+    pending = {"hex bolt": {"quantity": 4, "choices": ["P-0002", "P-0003"]}}
+    args = add_args([{"product_id": "P-0001", "quantity": 2}, {"product_id": "P-0002", "quantity": 3}],
+                    replace=True, pending=pending)
+    args["state"]["shortlist"] = [line(catalog, "P-0001", 5), line(catalog, "P-0002", 3)]
+
+    command = await run(tools(catalog)["add_to_shortlist"], args)
+
+    assert "pending" not in command.update
+    assert add_shortlist_items(args["state"]["shortlist"], command.update["shortlist"]) == [
+        line(catalog, "P-0001", 2), line(catalog, "P-0002", 3)]
+
+
+async def test_replace_adding_a_new_offered_id_clears_its_clarification(catalog):
+    pending = {"hex bolt": {"quantity": 4, "choices": ["P-0002", "P-0003"]}}
+    args = add_args([{"product_id": "P-0001", "quantity": 5}, {"product_id": "P-0003", "quantity": 4}],
+                    replace=True, pending=pending)
+    args["state"]["shortlist"] = [line(catalog, "P-0001", 5)]
+
+    command = await run(tools(catalog)["add_to_shortlist"], args)
+
+    assert command.update["pending"] == {"hex bolt": None}
+
+
+async def test_add_without_replace_of_a_listed_id_still_answers_a_clarification(catalog):
+    # unchanged behaviour: without replace, adding counts as answering, even for a listed id
+    pending = {"hex bolt": {"quantity": 4, "choices": ["P-0002", "P-0003"]}}
+    args = add_args([{"product_id": "P-0002", "quantity": 4}], pending=pending)
+    args["state"]["shortlist"] = [line(catalog, "P-0002", 3)]
+
+    command = await run(tools(catalog)["add_to_shortlist"], args)
+
+    assert command.update["pending"] == {"hex bolt": None}
+
+
 async def test_duplicate_ids_in_one_batch_sum(catalog):
     items = [{"product_id": "P-0001", "quantity": 5}, {"product_id": "P-0001", "quantity": 3}]
     command = await run(tools(catalog)["add_to_shortlist"], add_args(items))

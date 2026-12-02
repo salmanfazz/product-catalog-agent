@@ -226,7 +226,11 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         update: dict[str, Any] = {}
         if added or (replace and not items):
             update["shortlist"] = Replace(added) if replace else added
-        stale = _clears_for(added, state.get("pending") or {})
+        answers = added
+        if replace:  # lines for products already listed edit the list; they answer no clarification
+            listed = {line.get("product_id") for line in state.get("shortlist") or [] if isinstance(line, dict)}
+            answers = [line for line in added if line["product_id"] not in listed]
+        stale = _clears_for(answers, state.get("pending") or {})
         if stale:
             update["pending"] = stale
         payload = {"items": results, "message": _add_summary(results, len(added), replace)}
