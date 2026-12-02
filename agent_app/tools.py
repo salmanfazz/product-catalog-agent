@@ -140,6 +140,44 @@ def _short_name(text: str, limit: int = 60) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+_NOT_PENDING = (
+    "No quantity is pending for this product. If the user asked to add it, call add_to_shortlist "
+    "with their quantity; if not, give these details and end the reply without asking anything."
+)
+
+
+def _last_user_text(state: dict) -> str:
+    for message in reversed(state.get("messages") or []):
+        if getattr(message, "type", None) == "human":
+            content = message.content
+            if isinstance(content, str):
+                return content
+            return " ".join(block.get("text", "") for block in content if isinstance(block, dict))
+    return ""
+
+
+def _details_note(product_id: str, state: dict) -> str:
+    """What the model does after get_product_details: add the pick for its pending entry, or stop.
+
+    Among open entries offering the id, the one whose query the user's last message contains (the
+    longest such query) is named; otherwise the oldest. The query is shown as the pending list shows
+    it (spaces collapsed, at most 60 characters), so the model can copy it into for_query.
+    """
+    pending = state.get("pending") or {}
+    offering = [(query, entry) for query, entry in pending.items()
+                if isinstance(query, str) and isinstance(entry, dict) and valid_quantity(entry.get("quantity"))
+                and product_id in (entry.get("choices") or [])]
+    if not offering:
+        return _NOT_PENDING
+    said = _last_user_text(state).casefold()
+    named = [pair for pair in offering if pair[0].strip() and pair[0].strip().casefold() in said]
+    query, entry = max(named, key=lambda pair: len(pair[0])) if named else offering[0]
+    shown = _short_name(" ".join(query.split()))
+    quantity = entry["quantity"]
+    return (f'Quantity {quantity} is remembered for "{shown}". Next, call add_to_shortlist with {product_id}, '
+            f'quantity {quantity} and for_query "{shown}".')
+
+
 def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
     suggestions = sorted(catalog.categories())  # every real category name: the model cannot guess them
 
@@ -198,10 +236,16 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
         return Command(update=update)
 
     @tool
-    def get_product_details(product_id: str, tool_call_id: Annotated[str, InjectedToolCallId]) -> Command:
+    def get_product_details(
+        product_id: str,
+        tool_call_id: Annotated[str, InjectedToolCallId],
+        state: Annotated[dict | None, InjectedState] = None,
+    ) -> Command:
         """Full details for one product id (e.g. P-0001): price, currency, stock, unit and description.
 
-        Makes it the selected product. An unknown id returns "status": "not_found".
+        Makes it the selected product. A "note" says what to do next: add it for the pending
+        clarification it answers, or give the details and stop. An unknown id returns
+        "status": "not_found".
         """
         row = _lookup(catalog, product_id)
         if row is None:
@@ -210,7 +254,8 @@ def build_tools(catalog: Catalog, search: HybridSearch) -> list[BaseTool]:
                 "message": f"No product has id '{product_id}'. Use search_products to find it by name or code.",
             }
             return Command(update={"messages": [_message(payload, tool_call_id)]})
-        return Command(update={"selected_product": compact_row(row), "messages": [_message(row, tool_call_id)]})
+        payload = {**row, "note": _details_note(row["id"], state or {})}
+        return Command(update={"selected_product": compact_row(row), "messages": [_message(payload, tool_call_id)]})
 
     @tool
     def add_to_shortlist(

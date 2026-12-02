@@ -331,6 +331,30 @@ async def test_batch_with_quantity_0_searches_normally_and_the_add_reports_inval
     assert result["shortlist"] == [] and result["pending"] == {}
 
 
+async def test_details_after_a_pick_read_the_pending_entry_from_the_graph_state(catalog):
+    model = ScriptedChatModel([
+        calls(("search_products", {"query": "mcb", "quantity": 2}, "s1")),
+        AIMessage("Which one did you mean?"),
+        calls(("get_product_details", {"product_id": "P-0025"}, "d1")),
+        AIMessage("Details shown."),
+        calls(("get_product_details", {"product_id": "P-0041"}, "d2")),
+        AIMessage("Details shown."),
+    ])
+    search = QuerySearch({"mcb": ambiguous("P-0023", "P-0025", "P-0024")})
+    agent = build_agent(model, checkpointer=InMemorySaver(), catalog=catalog, search=search)
+    config = {"configurable": {"thread_id": "pick-note"}}
+
+    await agent.ainvoke({"messages": [HumanMessage("add 2 mcb")]}, config)
+    await agent.ainvoke({"messages": [HumanMessage('I choose P-0025 for "mcb"')]}, config)
+    await agent.ainvoke({"messages": [HumanMessage("what is P-0041")]}, config)
+
+    picked = json.loads(tool_messages(model.seen[3])[-1].content)
+    assert picked["note"] == ('Quantity 2 is remembered for "mcb". Next, call add_to_shortlist with P-0025, '
+                              'quantity 2 and for_query "mcb".')
+    asked = json.loads(tool_messages(model.seen[5])[-1].content)
+    assert asked["note"].startswith("No quantity is pending for this product.")
+
+
 async def test_single_item_add_end_to_end(catalog):
     model = ScriptedChatModel([
         calls(("search_products", {"query": "hex bolt m12 50", "quantity": 5}, "s1")),

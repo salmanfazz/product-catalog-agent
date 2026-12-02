@@ -326,8 +326,65 @@ async def test_details_unknown_id_is_graceful(catalog):
 async def test_details_sets_selected_product(catalog):
     command = await run(tools(catalog)["get_product_details"], {"product_id": "P-0001"})
 
-    assert message_payload(command) == catalog.get("P-0001")
+    payload = message_payload(command)
+    assert {key: value for key, value in payload.items() if key != "note"} == catalog.get("P-0001")
     assert command.update["selected_product"] == compact_row(catalog.get("P-0001"))
+
+
+NOT_PENDING_NOTE = ("No quantity is pending for this product. If the user asked to add it, call add_to_shortlist "
+                    "with their quantity; if not, give these details and end the reply without asking anything.")
+
+
+def pending_note(product_id: str, quantity: int, query: str) -> str:
+    return (f'Quantity {quantity} is remembered for "{query}". Next, call add_to_shortlist with {product_id}, '
+            f'quantity {quantity} and for_query "{query}".')
+
+
+def details_args(product_id: str, pending: dict | None = None, said: str | None = None) -> dict:
+    messages = [HumanMessage(said)] if said else []
+    return {"product_id": product_id, "state": {"shortlist": [], "pending": pending or {}, "messages": messages}}
+
+
+async def test_details_note_names_the_pending_add(catalog):
+    pending = {"mcb": {"quantity": 2, "choices": ["P-0023", "P-0025"]},
+               "valve": {"quantity": 1, "choices": ["P-0061"]}}
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending)))
+
+    assert payload["note"] == pending_note("P-0025", 2, "mcb")
+    assert {key: value for key, value in payload.items() if key != "note"} == catalog.get("P-0025")
+
+
+@pytest.mark.parametrize("pending", [{}, {"valve": {"quantity": 1, "choices": ["P-0061"]}}, {"odd": "not a dict"}],
+                         ids=["none", "other-product", "malformed"])
+async def test_details_note_without_pending_says_to_stop_unless_asked_to_add(catalog, pending):
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending)))
+
+    assert payload["note"] == NOT_PENDING_NOTE
+
+
+@pytest.mark.parametrize(("said", "query"), [
+    ('I choose P-0025 for "circuit breaker"', "circuit breaker"),
+    ("I choose P-0025 for the Circuit Breaker one", "circuit breaker"),
+    ("I choose P-0025", "mcb"),  # no query named: the first entry
+])
+async def test_details_note_names_the_entry_the_user_named(catalog, said, query):
+    pending = {"mcb": {"quantity": 2, "choices": ["P-0023", "P-0025"]},
+               "circuit breaker": {"quantity": 2, "choices": ["P-0025", "P-0024"]}}
+    payload = message_payload(await run(tools(catalog)["get_product_details"], details_args("P-0025", pending, said)))
+
+    assert payload["note"] == pending_note("P-0025", 2, query)
+
+
+async def test_every_product_details_keeps_its_note_within_the_cap(catalog):
+    get_product_details = tools(catalog)["get_product_details"]
+    long_query = "q" * 5000
+    for row in catalog.all():
+        plain = message_payload(await run(get_product_details, details_args(row["id"])))
+        assert plain["note"] == NOT_PENDING_NOTE, row["id"]
+        pending = {long_query: {"quantity": 10_000, "choices": [row["id"]]}}
+        noted = message_payload(await run(get_product_details, details_args(row["id"], pending)))
+        assert noted["note"] == pending_note(row["id"], 10_000, "q" * 57 + "..."), row["id"]
+        assert noted["id"] == row["id"] and noted["price"] == row["price"]
 
 
 async def test_every_product_details_within_cap_with_price_stock_description(catalog):
