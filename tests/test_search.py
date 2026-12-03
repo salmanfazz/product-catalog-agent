@@ -256,6 +256,25 @@ def test_decision_hits_capped_at_top_k():
     assert len(_fake_search().decide("cable").hits) == 5
 
 
+@pytest.mark.parametrize(("query", "expected"), [
+    ("pvc cable", ["P-0010", "P-0011", "P-0012"]),  # not the gland or trunking that only say "cable"
+    ("pvc cables", ["P-0010", "P-0011", "P-0012"]),  # a plural is the same words
+    ("torqmax", ["P-0042", "P-0043"]),  # not padded to five with products that match nothing
+])
+def test_clarification_offers_only_the_products_that_match_every_word(query, expected):
+    decision = _fake_search(embedder=ConstantEmbedder()).decide(query)
+    assert decision.status == "needs_clarification"
+    assert sorted(hit.id for hit in decision.hits) == expected
+
+
+def test_clarification_with_one_full_match_keeps_the_hits_within_the_margin():
+    # a runner-up close enough to block the auto-select is a real alternative, so it stays a choice
+    config = dataclasses.replace(CONFIG, margin=0.40)  # the full match scores 1.0 here, half matches 0.65
+    decision = _fake_search(config, embedder=ConstantEmbedder()).decide("armoured 4.0mm")
+    assert decision.status == "needs_clarification"
+    assert decision.hits[0].id == "P-0013" and len(decision.hits) > 1
+
+
 def test_shipped_defaults_are_the_tuned_config():
     # docs/eval-notes.md, "Shipped config": the untuned values plus exact_code_only=True.
     assert SearchConfig() == SearchConfig(

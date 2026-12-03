@@ -1,8 +1,8 @@
 """The four tools: search_products, get_product_details, add_to_shortlist, get_shortlist.
 
 A request for a whole category is not ranked: `search_products` returns every product of the
-category (`_categories_named` decides), since a ranking shows at most five products and fills the
-list from other categories.
+category (`_categories_named` decides), since a ranking shows at most five products and can mix in
+other categories.
 
 Every payload the model reads goes through `fit` (the 2,000-character cap). Tools that change
 state return a `Command` carrying their own ToolMessage (built by `_message`); the read-only

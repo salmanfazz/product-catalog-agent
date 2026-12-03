@@ -309,7 +309,7 @@ Accepted costs:
   - Under the untuned rule both were `exact`, so the stub led by 0.252 and was auto-selected.
 - **Shipped behaviour.** Only P-0043 is `exact`, which closes the lead to 0.0987. That is just
   under the 0.10 margin, so `decide` returns `needs_clarification` with P-0042 first and P-0043
-  second among the five choices. The agent asks instead of answering wrongly.
+  second, the only two choices. The agent asks instead of answering wrongly.
 - **Honest caveat.** This is by 0.0013 of margin, not by design. The stub still ranks first.
   - With both products at kw 1, the lead is `(0.5 * (sem_stub - sem_wrench) - 0.1) / 1.3`.
   - That reaches the 0.10 margin when the sem gap reaches 0.46. The observed gap is 0.457
@@ -362,3 +362,14 @@ the measured sem); for `torqmax wrench` and the typo queries they pin only the p
 first. The tests are
 `test_known_wrong_auto_select_torq_max`, `test_known_miss_code_typed_without_dashes` and
 `test_single_typos_in_ordinary_words_still_rank_the_product_first` in `tests/test_search.py`.
+
+## After the eval: which hits a clarification offers (3 December 2026)
+
+Asking for "pvc cable" or "torqmax" filled the five choices with unrelated products. Now, when
+the best hit has every query word in its name or code (plurals allowed), a clarification offers
+only the hits that do; if it is the only one, it and those within the margin of its score. It can
+be a single choice, mostly for a lone word such as "gate". When the best hit lacks a word ("do you
+have pvc cable", "wd40"), the list is still the top five.
+
+This is not a scoring change: weights, thresholds, ranking and statuses are as before, and the
+`--config tuned` eval printed the same results before and after.

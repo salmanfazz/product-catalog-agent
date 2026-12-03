@@ -13,7 +13,9 @@ Scoring, per product (all parts in 0..1):
 - no_results: the query has no letters or digits, there are no candidates (e.g. unknown
   category), or the best hit has kw == 0 and sem < min_sem;
 - selected: best score >= floor and best - second >= margin (a lone candidate's margin is its score);
-- needs_clarification: anything else.
+- needs_clarification: anything else. Its hits are the best `top_k`. When the best hit has every
+  query word in its name or code (plurals allowed), they are only those that do; if it is the
+  only one, it and those within `margin` of its score.
 
 The 63 product embeddings are computed once per HybridSearch, on the first query; after
 that only the query is embedded. `rank` and `decide` change no shared state once those are
@@ -122,6 +124,11 @@ def keyword_score(tokens: list[str], haystack: str) -> float:
     return sum(token in haystack for token in tokens) / len(tokens)
 
 
+def has_every_word(tokens: list[str], haystack: str) -> bool:
+    """Every token occurs in `haystack`; a plural also counts by its singular ("cables" in "cable")."""
+    return all(t in haystack or (len(t) > 3 and t.endswith("s") and t[:-1] in haystack) for t in tokens)
+
+
 def is_exact(norm_query: str, norm_code: str, norm_name_code: str) -> bool:
     """Normalised query equals the normalised code or is a substring of normalised name + code."""
     if not norm_query:
@@ -207,4 +214,8 @@ class HybridSearch:
         lead = best.score - ranked[1].score if len(ranked) > 1 else best.score
         if best.score >= cfg.floor and lead >= cfg.margin:
             return Decision("selected", hits)
+        tokens = tokenise(query)
+        full = [hit for hit in hits if has_every_word(tokens, self._name_codes[self._index[hit.id]])]
+        if best in full:  # the best hit has every query word: do not pad the choices with weaker ones
+            hits = full if len(full) > 1 else [hit for hit in hits if hit == best or best.score - hit.score < cfg.margin]
         return Decision("needs_clarification", hits)

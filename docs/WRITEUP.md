@@ -2,7 +2,7 @@ Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds o
 
 ## a. Scoring: weights, thresholds, trade-off, when auto-select goes wrong
 
-`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3`: `kw` is the share of query tokens inside the normalised name + code, `sem` cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` (`min_sem`) is no results; otherwise it asks with the top 5.
+`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3`: `kw` is the share of query tokens inside the normalised name + code, `sem` cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` (`min_sem`) is no results; otherwise it asks with the top 5, or only those matching every query word when the best one does (added later; eval outcomes unchanged).
 
 I gave meaning and words equal weight (0.5 each), so that neither signal can win alone and both get the same say. In an early test, words alone found 10 of 20, meaning alone 16, and the two together 17, so the balance worked better than either extreme. I did not test other splits, so I can't claim 0.5 is the best one.
 
@@ -57,6 +57,6 @@ Alternatives: provenance checks on added ids; typo and separator tolerance (a fu
 ## Other choices
 
 - `selected_product` is last-write-wins for parallel searches; `pending` keeps quantities during clarifications.
-- The 2,000-character fit cuts descriptions, then other long strings, then trailing list items, never the choices (id, code, name, price, currency, unit): five for a clarification, the whole category (13 at most) for a category listing.
+- The 2,000-character fit cuts descriptions, then other long strings, then trailing list items, never the choices (id, code, name, price, currency, unit): up to five for a clarification, the whole category (13 at most) for a category listing.
 - Live runs: the free model ignored prompt rules, asking its own question after a pick with nothing pending (3 of 3) and holding resolved batch items back (2 of 4). So search and details results now state the next step in a `note`, where the brief puts the clarification question; neither recurred in round three (one run each). Still open: in a batch the model rejects a zero-quantity item itself (5 of 5) before the tool sees it.
 - Injection: the prompt calls catalog text data; `note` and `question` carry only ids, a quantity and the search query; the tools only read the catalog and change this conversation's state. Five probes (off-topic, two "ignore your rules", instructions planted in a catalog copy's description and name) caused no unrequested tool call or prompt leak (one wording each, once: evidence, not proof).
