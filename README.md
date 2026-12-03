@@ -22,7 +22,7 @@ If your Python 3.12 has another command name (for example `py -3.12` on Windows)
 
 Then edit `.env`:
 
-- `LLM_PROVIDER`: leave empty for an OpenAI-compatible endpoint, or `anthropic` to call the Claude API directly (for example with `LLM_MODEL=claude-haiku-5-5`; `LLM_BASE_URL` is then ignored).
+- `LLM_PROVIDER`: leave empty for an OpenAI-compatible endpoint, or `anthropic` to call the Claude API directly (for example with `LLM_MODEL=claude-haiku-5-5`; `LLM_BASE_URL` is then ignored). On the Claude path thinking is off, because the system prompt changes between calls, and no `temperature` is sent.
 - `LLM_API_KEY`: your API key.
 - `LLM_MODEL`: a model id that supports tool calling. The demos in `demos/` were recorded with `nvidia/nemotron-3-ultra-550b-a55b:free`.
 - `LLM_BASE_URL`: the endpoint; defaults to `https://openrouter.ai/api/v1`.
@@ -80,7 +80,7 @@ Each run prints top-1, top-5, the decision outcomes and the failing query names,
 | `agent_app/services.py` | `Catalog`, a copying and correctly filtering wrapper over `CatalogService`, and `fit`, the 2,000-character cap on tool results |
 | `agent_app/search.py` | hybrid scoring and the select / clarify / no-results decision |
 | `agent_app/middleware.py` | the model-call middleware that adds pending choices and the shortlist to the prompt and gives any tool call left without a result an error result in what the model is sent, and the tool-call middleware that turns errors into short JSON and caps every tool message |
-| `agent_app/config.py` | builds the chat model from `.env` |
+| `agent_app/config.py` | builds the chat model from `.env`: an OpenAI-compatible endpoint or the Claude API |
 | `agent_app/cli.py` | the terminal chat loop |
 | `app.py` | the Streamlit UI: catalog browser, chat panel, clarification buttons and the shortlist side panel |
 | `agent_app/ui_helpers.py` | pure helpers for the UI: catalog table rows and categories, clarification choices from a tool result, shortlist rows and the totals line |

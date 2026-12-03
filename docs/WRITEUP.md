@@ -1,4 +1,4 @@
-Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds on 2 December 2026.
+Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds on 2 December 2026. On 3 December, `claude-haiku-5-5` (Claude API) ran the 12-line terminal demo script once, plus tape checks that led to the plural fix.
 
 ## a. Scoring: weights, thresholds, trade-off, when auto-select goes wrong
 
