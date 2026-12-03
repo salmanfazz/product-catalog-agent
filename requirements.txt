@@ -1,6 +1,7 @@
 langchain==1.0.4
 langgraph==1.0.3
 langchain-openai==1.0.2
+langchain-anthropic==1.0.4  # only for LLM_PROVIDER=anthropic
 # Transitive pins required for langchain 1.0.4 / langgraph 1.0.3 to import:
 # left unpinned, pip picks langgraph-prebuilt 1.0.13 + langchain-core 1.8.5, and
 # 1.0.13 imports names missing from langgraph 1.0.3; prebuilt 1.0.2 emits a

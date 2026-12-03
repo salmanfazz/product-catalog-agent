@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import anthropic
 import httpx
 import openai
 from langchain.messages import AIMessage, HumanMessage, ToolMessage
@@ -56,13 +57,14 @@ def _error_line(exc: Exception) -> str:
 
     Tool calls made before the failure were kept (an add stays added), so no line says to resend.
     """
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError,
+                        anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         what = "Authentication problem: the model provider rejected the API key. Check LLM_API_KEY in .env, then try again."
-    elif isinstance(exc, openai.RateLimitError):
+    elif isinstance(exc, (openai.RateLimitError, anthropic.RateLimitError)):
         what = "Rate limit: the model provider is limiting requests. Wait a minute, then try again."
-    elif isinstance(exc, (openai.APITimeoutError, httpx.TimeoutException, TimeoutError)):
+    elif isinstance(exc, (openai.APITimeoutError, anthropic.APITimeoutError, httpx.TimeoutException, TimeoutError)):
         what = "Timeout: the model provider took too long to answer. Try again."
-    elif isinstance(exc, (openai.APIConnectionError, httpx.TransportError, ConnectionError)):
+    elif isinstance(exc, (openai.APIConnectionError, anthropic.APIConnectionError, httpx.TransportError, ConnectionError)):
         what = "Connection problem: could not reach the model provider. Check your network, then try again."
     elif isinstance(exc, GraphRecursionError):
         what = "The assistant took too many steps on this request and stopped. Rephrase it or split it into smaller requests."

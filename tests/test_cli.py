@@ -17,6 +17,7 @@ import textwrap
 import time
 from pathlib import Path
 
+import anthropic
 import httpx
 import openai
 import pytest
@@ -91,6 +92,10 @@ async def test_run_turn_joins_text_blocks_and_falls_back_when_empty(search):
         (openai.RateLimitError("slow", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None), "rate limit"),
         (openai.APITimeoutError(request=httpx.Request("POST", "http://x")), "timeout"),
         (openai.APIConnectionError(request=httpx.Request("POST", "http://x")), "connection"),
+        (anthropic.AuthenticationError("bad", response=httpx.Response(401, request=httpx.Request("POST", "http://x")), body=None), "authentication"),
+        (anthropic.RateLimitError("slow", response=httpx.Response(429, request=httpx.Request("POST", "http://x")), body=None), "rate limit"),
+        (anthropic.APITimeoutError(request=httpx.Request("POST", "http://x")), "timeout"),
+        (anthropic.APIConnectionError(request=httpx.Request("POST", "http://x")), "connection"),
         (RuntimeError(f"boom with {KEY} inside"), "unexpected error (runtimeerror)"),
     ],
 )
@@ -101,6 +106,7 @@ async def test_run_turn_converts_model_exception_to_message(search, monkeypatch,
     message = await cli.run_turn(agent, "t1", "hi")
 
     assert word in message.lower()
+    assert word.startswith("unexpected") or "unexpected error" not in message.lower()  # not just the class name
     assert "\n" not in message and message.strip()
     assert KEY not in message
     # changes made before the error are kept: resending an add would double it

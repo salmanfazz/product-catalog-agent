@@ -5,7 +5,7 @@ A LangChain 1.0 `create_agent` agent that finds products in a 63-product industr
 ## Requirements
 
 - Python 3.12 (developed and tested with 3.12.7).
-- An API key for an OpenAI-compatible endpoint (OpenRouter by default) and a model that supports tool calling. Only the chat loop and the UI need it; the tests and the eval do not.
+- An API key for an OpenAI-compatible endpoint (OpenRouter by default) or for the Claude API, and a model that supports tool calling. Only the chat loop and the UI need it; the tests and the eval do not.
 - The first run that uses the hybrid search (the chat loop, the UI, the `untuned` or `tuned` eval, or the slow tests) downloads the embedding model `all-MiniLM-L6-v2` (about 90 MB) from Hugging Face once; after that it loads from the local cache.
 
 ## Setup
@@ -22,6 +22,7 @@ If your Python 3.12 has another command name (for example `py -3.12` on Windows)
 
 Then edit `.env`:
 
+- `LLM_PROVIDER`: leave empty for an OpenAI-compatible endpoint, or `anthropic` to call the Claude API directly (for example with `LLM_MODEL=claude-haiku-5-5`; `LLM_BASE_URL` is then ignored).
 - `LLM_API_KEY`: your API key.
 - `LLM_MODEL`: a model id that supports tool calling. The demos in `demos/` were recorded with `nvidia/nemotron-3-ultra-550b-a55b:free`.
 - `LLM_BASE_URL`: the endpoint; defaults to `https://openrouter.ai/api/v1`.

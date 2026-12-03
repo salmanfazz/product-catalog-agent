@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from langchain.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_anthropic import ChatAnthropic
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphRecursionError
@@ -30,7 +31,7 @@ from agent_app.search import Decision, Hit, SentenceTransformerEmbedder
 from agent_app.services import MAX_TOOL_CHARS, Catalog, compact_row
 from tests.scripted_model import ScriptedChatModel
 
-ENV_VARS = ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL")
+ENV_VARS = ("LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL", "LLM_PROVIDER")
 PLACEHOLDER_KEY = "placeholder-not-a-real-key"
 
 
@@ -124,6 +125,38 @@ def test_make_model_builds_chat_openai_offline(clean_env):
     assert model.temperature == 0
     assert model.request_timeout and model.max_retries
     assert PLACEHOLDER_KEY not in repr(model)
+
+
+def test_make_model_builds_claude_client_for_the_anthropic_provider(clean_env):
+    clean_env.setenv("LLM_PROVIDER", "anthropic")
+    clean_env.setenv("LLM_API_KEY", PLACEHOLDER_KEY)
+    clean_env.setenv("LLM_MODEL", "claude-haiku-5-5")
+    clean_env.setenv("LLM_BASE_URL", "https://openrouter.ai/api/v1")  # left over: must be ignored
+
+    model = make_model(dotenv_path=None)
+
+    assert isinstance(model, ChatAnthropic)
+    assert model.anthropic_api_url == "https://api.anthropic.com"
+    payload = model._get_request_payload([HumanMessage("hi")])  # what would be sent; no network
+    assert payload["model"] == "claude-haiku-5-5"
+    # The system prompt changes between calls, which would invalidate replayed thinking blocks.
+    assert payload["thinking"] == {"type": "disabled"}
+    assert not {"temperature", "top_p", "top_k"} & payload.keys()  # Claude rejects them
+    assert payload["max_tokens"] == 16000
+    assert model.default_request_timeout and model.max_retries
+    assert PLACEHOLDER_KEY not in repr(model)
+
+
+def test_make_model_rejects_an_unknown_provider(clean_env):
+    clean_env.setenv("LLM_PROVIDER", "antropic")
+    clean_env.setenv("LLM_API_KEY", PLACEHOLDER_KEY)
+    clean_env.setenv("LLM_MODEL", "claude-haiku-5-5")
+
+    with pytest.raises(ConfigError) as info:
+        make_model(dotenv_path=None)
+
+    assert "LLM_PROVIDER" in str(info.value) and "anthropic" in str(info.value)
+    assert PLACEHOLDER_KEY not in str(info.value)
 
 
 def test_make_model_reads_the_given_dotenv_file(clean_env, tmp_path):
