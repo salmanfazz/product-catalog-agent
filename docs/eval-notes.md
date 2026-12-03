@@ -260,7 +260,8 @@ auto_wrong 0, clarified_expected_in_top5 12, clarified_expected_missing 0, no_re
 - The change is a decision improvement (one wrong auto-selection removed, two correct ones
   added), not a ranking improvement.
 
-No other value or rule was tried against the real embedding model. The full list of runs with it:
+For the one tuning change, no other value or rule was tried against the real embedding model.
+The full list of runs with it:
 - **`raw`** (no model), three times. All three gave identical files.
 - **`untuned`**, three times:
   - the first run;
@@ -278,6 +279,10 @@ No other value or rule was tried against the real embedding model. The full list
 - **Read-only probes after the eval**, with `decide` and the shipped config unless noted:
   queries outside the 20 such as `torq max`, `torqmax wrench`, `FSTHBM12X50`, the typo
   queries and `a pizza`, and `SW-2G-13A` under both configs. Nothing was tuned on them.
+- **On 3 December, for the two later changes** (the last two sections): `tuned` after the change
+  to the clarification choices, with the same printed results; `untuned` and `tuned` twice each
+  after the plural fix, which moved one query's scores (`hard hat with vents`); the full test
+  suite, slow tests included; and more read-only search probes.
 
 ## Shipped config
 

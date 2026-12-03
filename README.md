@@ -29,6 +29,12 @@ Then edit `.env`:
 
 `.env` is git-ignored. Never commit it.
 
+## Which model, and why
+
+- **Testing and the transcripts in `demos/`:** the free `nvidia/nemotron-3-ultra-550b-a55b:free` on OpenRouter.
+- **The demo video:** `claude-haiku-5-5` through the Claude API, because the free model took too long per reply for a recording. In the live checks of 2 December a free-model turn typically took 8 to 15 seconds (the slowest about 55), and the free tier stops at 50 requests a day. In a run of the demo script on 3 December, Claude Haiku 5.5 replies took about 1 to 5 seconds. The two were not timed on identical runs.
+- Switching is a `.env` change (`LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`). The search and the eval use no language model, so the eval numbers do not depend on this choice.
+
 ## Run the chat loop
 
 ```bash
@@ -105,7 +111,7 @@ This project was built with an AI coding assistant under a spec-first process. A
 
 **Decisions I made:** the search backend (sentence-transformers plus keyword, after comparing it with TF-IDF), the batch bonus and its partial-failure rule, the cautious auto-select behaviour, the model used for the live run, and the improvement proposed in the write-up.
 
-The design document and the plan are in `docs/superpowers/`.
+The design document and the plan are in `docs/superpowers/`. They are working documents, kept to show the process; a private link and notes about correspondence, repository visibility and the deadline have been removed.
 
 ## Documents
 
