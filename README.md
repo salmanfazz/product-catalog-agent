@@ -111,7 +111,7 @@ This project was built with an AI coding assistant under a spec-first process. A
 
 **Decisions I made:** the search backend (sentence-transformers plus keyword, after comparing it with TF-IDF), the batch bonus and its partial-failure rule, the cautious auto-select behaviour, the model used for the live run, and the improvement proposed in the write-up.
 
-The design document and the plan are in `docs/superpowers/`. They are working documents, kept to show the process; a private link and notes about correspondence, repository visibility and the deadline have been removed.
+The design document and the plan are in `docs/superpowers/`. They are working documents, kept to show the process; private links and correspondence notes have been removed.
 
 ## Documents
 
