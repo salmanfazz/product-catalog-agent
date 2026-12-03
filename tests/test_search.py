@@ -74,6 +74,14 @@ def test_keyword_score_is_fraction_of_tokens_found():
     assert keyword_score([], haystack) == 0.0
 
 
+def test_keyword_score_counts_a_plural_by_its_singular():
+    haystack = normalise("Measuring Tape 5m HT-TAPE-5M")
+    assert keyword_score(["measuring", "tapes"], haystack) == 1.0
+    assert keyword_score(["measuring", "drills"], haystack) == 0.5
+    assert keyword_score(["ings"], haystack) == 1.0  # four letters: trimmed to "ing"
+    assert keyword_score(["hts"], haystack) == 0.0  # three letters or fewer are never trimmed
+
+
 def test_is_exact_on_code_or_name_code_substring():
     code, name_code = normalise("MCB–63A–C"), normalise("MCB 63A Curve C MCB–63A–C")
     assert is_exact(normalise("mcb-63a-c"), code, name_code)  # ASCII hyphen matches en dash
@@ -306,6 +314,14 @@ def real_search() -> HybridSearch:
 def test_real_model_loads_and_ranks(real_search):
     hits = real_search.rank("fluorescent worker jacket")
     assert "P-0052" in [hit.id for hit in hits]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("query", ["measuring tape", "measuring tapes"])
+def test_a_plural_name_is_selected_like_the_singular(real_search, query):
+    # The plural used to score 0.514, under the floor, and came back as a one-choice clarification.
+    decision = real_search.decide(query)
+    assert (decision.status, decision.hits[0].id) == ("selected", "P-0041")
 
 
 @pytest.mark.slow

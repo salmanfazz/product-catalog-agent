@@ -137,7 +137,7 @@ matters for rows where its `kw` is 0.
 | TORQMAX | P-0043 | P-0042 | 0.512 | 1.00 | no |
 | wd40 | P-0055 | P-0055 | 0.408 | 0.00 | yes |
 | elcb | P-0026 | P-0026 | 0.331 | 0.00 | yes |
-| hard hat with vents | P-0049 | P-0049 | 0.517 | 0.00 | yes |
+| hard hat with vents | P-0049 | P-0049 | 0.517 | 0.25 | no ("vents" counts as "vent", in "Vented") |
 | rust loosener can | P-0055 | P-0055 | 0.167 | 0.33 | no ("can" is inside "lubricant") |
 | disposable hand protection | P-0050 | P-0029 | 0.201 | 0.33 | no ("protection" is in P-0029's name) |
 | fluorescent worker jacket | P-0052 | P-0052 | 0.390 | 0.00 | yes |
@@ -151,7 +151,7 @@ matters for rows where its `kw` is 0.
 | *off-catalog:* banana bread recipe | none | P-0004 | 0.201 | 0.00 | yes |
 
 **Gap.** Off-catalog best `sem` ranges 0.201 to 0.261. Eval queries with `kw == 0` range
-0.247 (`dynabolt`) to 0.517. The two groups overlap: `dynabolt` (0.247) is below
+0.247 (`dynabolt`) to 0.430. The two groups overlap: `dynabolt` (0.247) is below
 `iphone charger` (0.261), so no single `min_sem` makes all three off-catalog queries
 `no_results` while keeping all 20 eval queries out of `no_results`. Leaving `dynabolt` aside,
 the next eval query is `elcb` at 0.331, a gap of 0.070 above `iphone charger`.
@@ -373,3 +373,17 @@ have pvc cable", "wd40"), the list is still the top five.
 
 This is not a scoring change: weights, thresholds, ranking and statuses are as before, and the
 `--config tuned` eval printed the same results before and after.
+
+## After the eval: plurals count in the keyword score (3 December 2026)
+
+A live run asked "which one did you mean?" for "measuring tapes" with a single choice: "tapes"
+did not match "Measuring Tape 5m", so the score was 0.514, under the floor. The singular scored
+0.735 and was selected. Now a token longer than three letters that ends in "s" also counts when
+its singular occurs, in `kw` as it already did for the clarification choices.
+
+This is a change to the scoring, made after the eval and apart from the one tuning change; I treat
+it as a bug fix. Weights and thresholds are as before. Both `untuned` and `tuned` were re-run:
+top-1, top-5, outcome counts and failing queries are the same. The one eval query it moved is
+`hard hat with vents` (`kw` 0 to 0.25, best score 0.199 to 0.295, still asks). The calibration
+table above shows the new values. It does not handle other plural forms ("boxes").
+

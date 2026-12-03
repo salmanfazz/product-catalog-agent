@@ -2,7 +2,7 @@ Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds o
 
 ## a. Scoring: weights, thresholds, trade-off, when auto-select goes wrong
 
-`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3`: `kw` is the share of query tokens inside the normalised name + code, `sem` cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` (`min_sem`) is no results; otherwise it asks with the top 5, or only those matching every query word when the best one does (added later; eval outcomes unchanged).
+`score = (0.5·sem + 0.5·kw + 0.2·exact + 0.1·both) / 1.3`: `kw` is the share of query tokens inside the normalised name + code (a plural also counts by its singular, fixed after the eval; eval totals unchanged), `sem` cosine similarity (all-MiniLM-L6-v2) with name + category + description, `exact` whether the query equals the code, `both` whether `sem` and `kw` both exceed 0.3. Auto-select needs a score of 0.55 and a lead of 0.10; `kw = 0` with `sem < 0.30` (`min_sem`) is no results; otherwise it asks with the top 5, or only those matching every query word when the best one does (added later; eval outcomes unchanged).
 
 I gave meaning and words equal weight (0.5 each), so that neither signal can win alone and both get the same say. In an early test, words alone found 10 of 20, meaning alone 16, and the two together 17, so the balance worked better than either extreme. I did not test other splits, so I can't claim 0.5 is the best one.
 

@@ -1,7 +1,8 @@
 """Hybrid product search (keyword + sentence embeddings) and the select / clarify decision.
 
 Scoring, per product (all parts in 0..1):
-- kw    = fraction of query tokens that are substrings of normalise(name + " " + code)
+- kw    = fraction of query tokens that are substrings of normalise(name + " " + code); a plural
+          also counts by its singular
 - exact = normalise(query) equals normalise(code) (the default, `exact_code_only=True`); with
           `exact_code_only=False` (the rule before the tuning change) also when it is a substring of
           normalise(name + " " + code). Why: docs/eval-notes.md, "The one tuning change".
@@ -14,7 +15,7 @@ Scoring, per product (all parts in 0..1):
   category), or the best hit has kw == 0 and sem < min_sem;
 - selected: best score >= floor and best - second >= margin (a lone candidate's margin is its score);
 - needs_clarification: anything else. Its hits are the best `top_k`. When the best hit has every
-  query word in its name or code (plurals allowed), they are only those that do; if it is the
+  query word in its name or code (counted as for kw), they are only those that do; if it is the
   only one, it and those within `margin` of its score.
 
 The 63 product embeddings are computed once per HybridSearch, on the first query; after
@@ -117,16 +118,16 @@ def tokenise(text: str) -> list[str]:
     return _TOKEN.findall(normalise(text))
 
 
+def _occurs(token: str, haystack: str) -> bool:
+    """`token` is a substring of `haystack`; a plural also counts by its singular ("cables" in "cable")."""
+    return token in haystack or (len(token) > 3 and token.endswith("s") and token[:-1] in haystack)
+
+
 def keyword_score(tokens: list[str], haystack: str) -> float:
-    """Fraction of `tokens` that occur as substrings of `haystack` (already normalised)."""
+    """Fraction of `tokens` that occur in `haystack` (already normalised), plurals included."""
     if not tokens:
         return 0.0
-    return sum(token in haystack for token in tokens) / len(tokens)
-
-
-def has_every_word(tokens: list[str], haystack: str) -> bool:
-    """Every token occurs in `haystack`; a plural also counts by its singular ("cables" in "cable")."""
-    return all(t in haystack or (len(t) > 3 and t.endswith("s") and t[:-1] in haystack) for t in tokens)
+    return sum(_occurs(token, haystack) for token in tokens) / len(tokens)
 
 
 def is_exact(norm_query: str, norm_code: str, norm_name_code: str) -> bool:
@@ -215,7 +216,7 @@ class HybridSearch:
         if best.score >= cfg.floor and lead >= cfg.margin:
             return Decision("selected", hits)
         tokens = tokenise(query)
-        full = [hit for hit in hits if has_every_word(tokens, self._name_codes[self._index[hit.id]])]
+        full = [hit for hit in hits if keyword_score(tokens, self._name_codes[self._index[hit.id]]) == 1]
         if best in full:  # the best hit has every query word: do not pad the choices with weaker ones
             hits = full if len(full) > 1 else [hit for hit in hits if hit == best or best.score - hit.score < cfg.margin]
         return Decision("needs_clarification", hits)
