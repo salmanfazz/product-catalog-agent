@@ -11,7 +11,7 @@ Live runs: `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter), seven rounds, 
 
 A product is selected automatically if it scores at least 0.55 and leads the next one by 0.10. If the best one has `kw = 0` and `sem < 0.30` (`min_sem`), there are no results. Otherwise the agent asks, showing the top 5, or only those matching every query word when the best one does (added later; eval outcomes unchanged).
 
-**Weights.** I gave meaning and words equal weight (0.5 each), so that neither can win alone. In an early test, words alone found 10 of 20, meaning alone 16, and both together 17. I did not test other splits, so I can't claim 0.5 is the best.
+**Weights.** I gave meaning and words equal weight (0.5 each), so that neither can win alone. Before building, I compared methods on the 20 eval queries (top-1): keyword only 10, TF-IDF + keyword 13, sentence-transformers alone 16, and sentence-transformers + keyword 17. I chose the last, accepting a much heavier install. I did not test other splits, so I can't claim 0.5 is the best.
 
 **Thresholds.** The floor (0.55) and margin (0.10) were my starting values; I spent my one tuning change on the exact-match rule instead. Afterwards they look sensible:
 
@@ -53,7 +53,7 @@ Top-1 failures (what came first):
 
 **The one change:** `exact` counts only when the query equals the code, not when it is merely inside name + code (`kw` already rewards that). Predicted beforehand: top-1 holds; `FST-HB-M12X50` and `CBL-PVC-25` move from asking to a correct selection; `TORQMAX` moves from a wrong selection to asking. Exactly those moved.
 
-**Limits:** the change was chosen and judged on the same 20 queries, so it is not evidence of generalisation. `min_sem` rests on three off-catalog queries. The backend was chosen on these 20 too, in the early test in (a) (script not in the repo; TF-IDF + keyword: 13/20).
+**Limits:** the change was chosen and judged on the same 20 queries, so it is not evidence of generalisation. `min_sem` rests on three off-catalog queries. The backend was chosen on these 20 too, in the early comparison in (a) (script not in the repo).
 
 ## d. What stops an invented product_id reaching add_to_shortlist?
 
